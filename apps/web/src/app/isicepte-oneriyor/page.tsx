@@ -398,6 +398,18 @@ function IsiCepteOneriyorContent() {
   // Selected Provider Detail Modal
   const [detailModalProvider, setDetailModalProvider] = useState<IsiCepteShowcaseItem | null>(null);
 
+  // Compact Services Popup (for "+N hizmet" button on provider cards)
+  const [servicesPopupProvider, setServicesPopupProvider] = useState<IsiCepteShowcaseItem | null>(null);
+
+  useEffect(() => {
+    if (!servicesPopupProvider) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setServicesPopupProvider(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [servicesPopupProvider]);
+
   // Session seed for stable randomization per page view
   const [sessionSeed] = useState(() => Math.random().toString(36).substring(2, 9));
 
@@ -1164,15 +1176,38 @@ function IsiCepteOneriyorContent() {
 
                     {/* Supported Brands */}
                     {provider.supportedBrands && provider.supportedBrands.length > 0 && (
-                      <div className="text-xs text-slate-300 font-medium">
-                        {provider.supportedBrands.join(" • ")}
+                      <div className="flex flex-wrap gap-1.5">
+                        {provider.supportedBrands.length > 6 ? (
+                          <>
+                            {provider.supportedBrands.slice(0, 5).map((b, idx) => (
+                              <span
+                                key={idx}
+                                className="px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/20 text-blue-300 text-[11px] font-semibold"
+                              >
+                                {b}
+                              </span>
+                            ))}
+                            <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-white/10 text-slate-300 text-[11px] font-semibold">
+                              +{provider.supportedBrands.length - 5} marka daha
+                            </span>
+                          </>
+                        ) : (
+                          provider.supportedBrands.map((b, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/20 text-blue-300 text-[11px] font-semibold"
+                            >
+                              {b}
+                            </span>
+                          ))
+                        )}
                       </div>
                     )}
 
-                    {/* Canonical Service Categories Chips */}
+                    {/* Canonical Service Categories Chips (Show max 2 + "+N hizmet" popup trigger) */}
                     {provider.serviceCategories && provider.serviceCategories.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {provider.serviceCategories.map((cat, idx) => (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {provider.serviceCategories.slice(0, 2).map((cat, idx) => (
                           <span
                             key={idx}
                             className="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-white/5 text-slate-300 text-[11px] font-medium"
@@ -1180,6 +1215,15 @@ function IsiCepteOneriyorContent() {
                             {cat}
                           </span>
                         ))}
+                        {provider.serviceCategories.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => setServicesPopupProvider(provider)}
+                            className="px-2.5 py-1 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/30 text-orange-300 hover:text-orange-200 text-[11px] font-semibold transition cursor-pointer"
+                          >
+                            +{provider.serviceCategories.length - 2} hizmet
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1407,6 +1451,50 @@ function IsiCepteOneriyorContent() {
                 <ExternalLink className="w-4 h-4" />
                 <span>İşiCepte&apos;de Profili Aç</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Services Popup Modal */}
+      {servicesPopupProvider && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+          onClick={() => setServicesPopupProvider(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#0d1424] border border-white/15 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-orange-400 text-[11px] font-bold uppercase tracking-wider">
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sunulan Hizmetler ({servicesPopupProvider.serviceCategories.length})</span>
+                </div>
+                <h4 className="text-sm font-bold text-white truncate mt-1">
+                  {servicesPopupProvider.businessName}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setServicesPopupProvider(null)}
+                aria-label="Kapat"
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 max-h-60 overflow-y-auto pr-1">
+              {servicesPopupProvider.serviceCategories.map((cat, idx) => (
+                <span
+                  key={idx}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800/90 border border-white/10 text-slate-200 text-xs font-medium"
+                >
+                  {cat}
+                </span>
+              ))}
             </div>
           </div>
         </div>

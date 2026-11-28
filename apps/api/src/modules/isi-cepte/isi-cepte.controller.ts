@@ -42,6 +42,12 @@ export class IsiCepteController {
     return this.isiCepteService.getProviderByIdOrSlug(id);
   }
 
+  @Post('sync-provider')
+  @ApiOperation({ summary: 'İşiCepte İşletme ve Kullanıcı Hesabı Otomatik Senkronizasyon Endpointi' })
+  async syncProvider(@Body() body: any) {
+    return this.isiCepteService.syncProviderFromIsiCepte(body);
+  }
+
   @Post('events')
   @ApiOperation({ summary: 'İşiCepte Vitrin Analytics Olay Takibi (Impression / Click)' })
   async recordEvent(

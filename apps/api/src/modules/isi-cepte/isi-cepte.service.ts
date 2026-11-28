@@ -157,10 +157,16 @@ export class IsiCepteService implements OnModuleInit {
       baseWhere.city = { equals: params.city.trim(), mode: 'insensitive' };
     }
 
-    // Brand Filter (Checks if supportedBrands array contains the requested brand)
+    // Brand Filter (Checks if supportedBrands array contains the requested brand OR all-brands tag)
     if (params.brand && params.brand !== 'ALL' && params.brand !== 'Tüm Markalar' && params.brand.trim() !== '') {
       baseWhere.supportedBrands = {
-        has: params.brand.trim(),
+        hasSome: [
+          params.brand.trim(),
+          'Tüm Otomobil & Motosiklet Markaları',
+          'Tüm Otomobil Markaları',
+          'Tüm Motosiklet Markaları',
+          'Tüm Araç Markaları',
+        ],
       };
     }
 
@@ -321,7 +327,11 @@ export class IsiCepteService implements OnModuleInit {
     for (const p of allActiveEligible) {
       if (p.city) citySet.add(p.city);
       if (Array.isArray(p.supportedBrands)) {
-        p.supportedBrands.forEach((b) => brandSet.add(b));
+        p.supportedBrands.forEach((b) => {
+          if (!b.startsWith('Tüm ')) {
+            brandSet.add(b);
+          }
+        });
       }
     }
 
@@ -586,6 +596,133 @@ export class IsiCepteService implements OnModuleInit {
       limit: 20,
       totalPages: 1,
       message: 'Henüz satın alma kaydı bulunmuyor.',
+    };
+  }
+
+  async syncProviderFromIsiCepte(payload: {
+    isicepteProviderId: string;
+    businessMemberId?: number;
+    businessName: string;
+    firstName?: string;
+    lastName?: string;
+    slug: string;
+    email: string;
+    plainPassword?: string;
+    phone?: string;
+    city: string;
+    district?: string;
+    address?: string;
+    avatarUrl?: string;
+    coverImageUrl?: string;
+    isicepteProfileUrl: string;
+    supportedBrands?: string[];
+    serviceCategories?: string[];
+    membershipStatus?: string;
+    isAutomotive?: boolean;
+    torqueScoutOptIn?: boolean;
+  }) {
+    const cleanEmail = (payload.email || "").trim().toLowerCase();
+
+    // 1. User tablosunda aynı e-posta ve şifre ile giriş yapılabilmesi için kullanıcıyı oluştur/güncelle
+    if (cleanEmail) {
+      const existingUser = await this.prisma.user.findFirst({
+        where: { email: { equals: cleanEmail, mode: "insensitive" } },
+      }).catch(() => null);
+
+      if (!existingUser) {
+        const now = new Date();
+        const yy = String(now.getFullYear()).slice(-2);
+        const mm = String(now.getMonth() + 1).padStart(2, "0");
+        const period = `${yy}${mm}`;
+        const counterRow = await this.prisma.customerNoCounter.upsert({
+          where: { period },
+          update: { counter: { increment: 1 } },
+          create: { period, counter: 1 },
+        }).catch(() => ({ counter: Math.floor(100000 + Math.random() * 900000) }));
+        const customerNo = `TSU-${period}-${String(counterRow.counter).padStart(6, "0")}`;
+
+        const phoneConflict = payload.phone
+          ? await this.prisma.user.findFirst({ where: { phone: payload.phone } }).catch(() => null)
+          : null;
+
+        await this.prisma.user.create({
+          data: {
+            email: cleanEmail,
+            passwordHash: payload.plainPassword || "123456",
+            firstName: payload.firstName || payload.businessName,
+            lastName: payload.lastName || "",
+            phone: phoneConflict ? null : (payload.phone || null),
+            profilePhotoUrl: payload.avatarUrl || null,
+            preferredLanguageCode: "tr",
+            customerNo,
+            isActive: true,
+          },
+        }).catch((err) => {
+          this.logger.warn("TorkScout User create warning: " + err?.message);
+        });
+      } else {
+        await this.prisma.user.update({
+          where: { id: existingUser.id },
+          data: {
+            firstName: payload.firstName || existingUser.firstName,
+            lastName: payload.lastName || existingUser.lastName,
+            ...(payload.plainPassword ? { passwordHash: payload.plainPassword } : {}),
+            ...(payload.avatarUrl ? { profilePhotoUrl: payload.avatarUrl } : {}),
+          },
+        }).catch(() => null);
+      }
+    }
+
+    // 2. IsiCepteProvider tablosunda işletmeyi vitrin aktif olmadan (isShowcaseActive: false) oluştur/güncelle
+    const provider = await this.prisma.isiCepteProvider.upsert({
+      where: { isicepteProviderId: payload.isicepteProviderId },
+      create: {
+        isicepteProviderId: payload.isicepteProviderId,
+        businessName: payload.businessName,
+        slug: payload.slug,
+        coverImageUrl: payload.coverImageUrl || null,
+        avatarUrl: payload.avatarUrl || null,
+        membershipStatus: payload.membershipStatus || "ACTIVE",
+        isAutomotive: payload.isAutomotive ?? true,
+        torqueScoutOptIn: payload.torqueScoutOptIn ?? true,
+        countryCode: "TR",
+        city: payload.city || "İstanbul",
+        district: payload.district || null,
+        address: payload.address || null,
+        phone: payload.phone || null,
+        email: cleanEmail || null,
+        isicepteProfileUrl: payload.isicepteProfileUrl,
+        supportedBrands: Array.isArray(payload.supportedBrands) ? payload.supportedBrands : [],
+        serviceCategories: Array.isArray(payload.serviceCategories) && payload.serviceCategories.length > 0
+          ? payload.serviceCategories
+          : Array.from(CANONICAL_ISICEPTE_OTO_CATEGORIES),
+        rating: 4.8,
+        reviewCount: 0,
+        isShowcaseActive: false,
+      },
+      update: {
+        businessName: payload.businessName,
+        ...(payload.coverImageUrl ? { coverImageUrl: payload.coverImageUrl } : {}),
+        ...(payload.avatarUrl ? { avatarUrl: payload.avatarUrl } : {}),
+        membershipStatus: payload.membershipStatus || "ACTIVE",
+        isAutomotive: payload.isAutomotive ?? true,
+        torqueScoutOptIn: payload.torqueScoutOptIn ?? true,
+        city: payload.city || "İstanbul",
+        district: payload.district || null,
+        address: payload.address || null,
+        phone: payload.phone || null,
+        email: cleanEmail || null,
+        isicepteProfileUrl: payload.isicepteProfileUrl,
+        supportedBrands: Array.isArray(payload.supportedBrands) ? payload.supportedBrands : [],
+        ...(Array.isArray(payload.serviceCategories) && payload.serviceCategories.length > 0
+          ? { serviceCategories: payload.serviceCategories }
+          : {}),
+      },
+    });
+
+    return {
+      success: true,
+      provider,
     };
   }
 }
