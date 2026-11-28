@@ -31,6 +31,7 @@ import { getBrandLogoUrl as resolveBrandLogo } from '../constants/brandLogos';
 import UrgentBadge from '../components/UrgentBadge';
 import ShowcaseBadge from '../components/ShowcaseBadge';
 import { useDeviceSafeArea } from '../utils/deviceSafeArea';
+import { uploadFileMultipart } from '../utils/uploadImage';
 
 let ImagePicker: any = null;
 try {
@@ -1544,52 +1545,25 @@ export default function CreateListingScreen() {
       const createdListing = await createRes.json();
       const listingId = createdListing.id;
 
-      // 2. Upload Selected Images (strict MIME normalization & error verification)
+      // 2. Upload Selected Images via native XMLHttpRequest multipart (Expo 58+ compatible)
       let uploadedCount = 0;
       let lastImgError = '';
       if (selectedImages.length > 0 && listingId) {
         for (let idx = 0; idx < selectedImages.length; idx++) {
           const uri = selectedImages[idx];
-          try {
-            const formData = new FormData();
-            const rawName = uri.split('/').pop() || `photo_${idx + 1}.jpg`;
-            const extMatch = /\.([a-zA-Z0-9]+)(?:\?.*)?$/.exec(rawName);
-            const ext = (extMatch?.[1] || 'jpg').toLowerCase();
-            const mimeType =
-              ext === 'png'
-                ? 'image/png'
-                : ext === 'webp'
-                ? 'image/webp'
-                : 'image/jpeg';
-            const safeName =
-              ext === 'png' || ext === 'webp'
-                ? rawName
-                : `${rawName.replace(/\.[^.]+$/, '')}.jpg`;
+          const uploadRes = await uploadFileMultipart(
+            `${API_URL}/listings/${listingId}/media`,
+            token,
+            uri,
+            'file',
+            `photo_${idx + 1}.jpg`
+          );
 
-            formData.append('file', {
-              uri,
-              name: safeName,
-              type: mimeType,
-            } as any);
-
-            const uploadRes = await fetch(`${API_URL}/listings/${listingId}/media`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-              body: formData,
-            });
-
-            if (uploadRes.ok) {
-              uploadedCount++;
-            } else {
-              const errBody = await uploadRes.json().catch(() => ({}));
-              lastImgError = errBody?.message || `HTTP ${uploadRes.status}`;
-              console.warn('Image upload rejected by server:', lastImgError);
-            }
-          } catch (imgErr: any) {
-            lastImgError = imgErr?.message || 'Ağ hatası';
-            console.warn('Image upload partial error:', imgErr);
+          if (uploadRes.ok) {
+            uploadedCount++;
+          } else {
+            lastImgError = uploadRes.errorMessage || `HTTP ${uploadRes.status}`;
+            console.warn('Image upload rejected by server:', lastImgError);
           }
         }
 

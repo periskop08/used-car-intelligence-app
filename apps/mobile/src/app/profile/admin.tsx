@@ -22,6 +22,7 @@ import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TorkScoutLoader from '../../components/TorkScoutLoader';
 import { useDeviceSafeArea } from '../../utils/deviceSafeArea';
+import { uploadFileMultipart } from '../../utils/uploadImage';
 
 let ImagePicker: any = null;
 try {
@@ -724,34 +725,27 @@ export default function AdminScreen() {
         for (const asset of result.assets) {
           const uri = asset.uri;
           if (!uri) continue;
-          const formData = new FormData();
-          const filename = uri.split('/').pop() || `club-post-${Date.now()}.jpg`;
-          const match = /\.(\w+)$/.exec(filename);
-          const type = match ? `image/${match[1]}` : 'image/jpeg';
 
-          formData.append('file', {
+          let uploadRes = await uploadFileMultipart(
+            `${API_URL}/admin/club/media/upload`,
+            token,
             uri,
-            name: filename,
-            type,
-          } as any);
-
-          let uploadRes = await fetch(`${API_URL}/admin/club/media/upload`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
-            body: formData,
-          });
+            'file',
+            `club-post-${Date.now()}.jpg`
+          );
 
           if (!uploadRes.ok) {
-            uploadRes = await fetch(`${API_URL}/club/media/upload`, {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${token}` },
-              body: formData,
-            });
+            uploadRes = await uploadFileMultipart(
+              `${API_URL}/club/media/upload`,
+              token,
+              uri,
+              'file',
+              `club-post-${Date.now()}.jpg`
+            );
           }
 
-          if (uploadRes.ok) {
-            const data = await uploadRes.json();
-            if (data?.url) uploadedUrls.push(data.url);
+          if (uploadRes.ok && uploadRes.data?.url) {
+            uploadedUrls.push(uploadRes.data.url);
           }
         }
 

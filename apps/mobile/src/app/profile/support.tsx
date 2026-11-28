@@ -17,6 +17,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDeviceSafeArea } from '../../utils/deviceSafeArea';
+import { uploadFileMultipart } from '../../utils/uploadImage';
 
 let ImagePicker: any = null;
 try {
@@ -152,35 +153,26 @@ export default function SupportScreen() {
         return;
       }
 
-      const formData = new FormData();
-      formData.append('message', trimmed);
+      const extraFields: Record<string, string> = { message: trimmed };
       if (!isListingReport) {
-        formData.append('subjectCategory', feedbackCategory);
-      }
-      if (attachmentUri) {
-        const filename = attachmentUri.split('/').pop() || 'screenshot.jpg';
-        formData.append('attachment', {
-          uri: attachmentUri,
-          name: filename,
-          type: attachmentMime,
-        } as any);
+        extraFields.subjectCategory = feedbackCategory;
       }
 
       const endpoint = isListingReport
         ? `${API_URL}/listings/${listingId}/report`
         : `${API_URL}/feedback`;
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-      });
+      const uploadRes = await uploadFileMultipart(
+        endpoint,
+        token,
+        attachmentUri,
+        'attachment',
+        'screenshot.jpg',
+        extraFields
+      );
 
-      const responseData = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(responseData.message || 'Bildirim gönderilemedi.');
+      if (!uploadRes.ok) {
+        throw new Error(uploadRes.errorMessage || 'Bildirim gönderilemedi.');
       }
 
       setFeedbackText('');
@@ -188,7 +180,7 @@ export default function SupportScreen() {
       Alert.alert(
         'Teşekkürler! 🎉',
         isListingReport
-          ? `Bildiriminiz alındı (Bildirim No: ${responseData.ticketNo || 'RPT-KAYIT'}).`
+          ? `Bildiriminiz alındı (Bildirim No: ${uploadRes.data?.ticketNo || 'RPT-KAYIT'}).`
           : 'Geri bildiriminiz alındı. TorqueScout’u geliştirmemize yardımcı olduğunuz için teşekkür ederiz.',
         [{ text: 'Tamam', onPress: () => router.back() }]
       );

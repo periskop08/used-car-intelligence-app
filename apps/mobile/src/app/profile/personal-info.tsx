@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { uploadFileMultipart } from '../../utils/uploadImage';
 import TorkScoutLoader from '../../components/TorkScoutLoader';
 
 let ImagePicker: any = null;
@@ -180,35 +181,21 @@ export default function PersonalInfoScreen() {
 
       const asset = result.assets[0];
       const uri = asset.uri;
-      const filename = uri.split('/').pop() || 'avatar.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const ext = match ? match[1].toLowerCase() : 'jpg';
-      const mimeType =
-        asset.mimeType ||
-        (ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg');
 
       setPhotoUploading(true);
-      const formData = new FormData();
-      formData.append('file', {
+      const uploadRes = await uploadFileMultipart(
+        `${API_URL}/users/me/profile-photo`,
+        token,
         uri,
-        name: filename,
-        type: mimeType,
-      } as any);
+        'file',
+        'avatar.jpg'
+      );
 
-      const res = await fetch(`${API_URL}/users/me/profile-photo`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.message || 'Profil fotoğrafı yüklenemedi.');
+      if (!uploadRes.ok) {
+        throw new Error(uploadRes.errorMessage || 'Profil fotoğrafı yüklenemedi.');
       }
 
-      setProfilePhotoUrl(data.profilePhotoUrl || uri);
+      setProfilePhotoUrl(uploadRes.data?.profilePhotoUrl || uri);
       Alert.alert('Başarılı', 'Profil fotoğrafınız başarıyla güncellendi!');
       fetchUserData();
     } catch (err: any) {

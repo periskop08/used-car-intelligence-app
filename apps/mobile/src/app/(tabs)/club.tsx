@@ -26,6 +26,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { createEdgeSwipeDismissHandlers } from '../../utils/backGesture';
 import TorkScoutLoader from '../../components/TorkScoutLoader';
+import { uploadFileMultipart } from '../../utils/uploadImage';
 
 let ImagePicker: any = null;
 try {
@@ -406,30 +407,18 @@ export default function TorqueScoutClubScreen() {
     if (uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('data:')) {
       return uri;
     }
-    const formData = new FormData();
-    const filename = uri.split('/').pop() || `garage-${Date.now()}.jpg`;
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : 'image/jpeg';
-
-    formData.append('file', {
+    const uploadRes = await uploadFileMultipart(
+      `${API_URL}/club/media/upload`,
+      authToken,
       uri,
-      name: filename,
-      type,
-    } as any);
+      'file',
+      `garage-${Date.now()}.jpg`
+    );
 
-    const res = await fetch(`${API_URL}/club/media/upload`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: formData,
-    });
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.message || 'Görsel yüklenemedi.');
+    if (!uploadRes.ok) {
+      throw new Error(uploadRes.errorMessage || 'Görsel yüklenemedi.');
     }
-    const data = await res.json();
+    const data = uploadRes.data;
     if (!data?.url) {
       throw new Error('Görsel bağlantısı alınamadı.');
     }
