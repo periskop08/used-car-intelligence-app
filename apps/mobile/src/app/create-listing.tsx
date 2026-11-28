@@ -452,6 +452,8 @@ export default function CreateListingScreen() {
     }
   };
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
   const [quota, setQuota] = useState<{
     tier: string;
     activeCount: number;
@@ -1462,6 +1464,10 @@ export default function CreateListingScreen() {
       return;
     }
 
+    if (submittingRef.current || hasSubmittedRef.current) {
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const token =
@@ -1472,6 +1478,7 @@ export default function CreateListingScreen() {
           { text: 'Vazgeç', style: 'cancel' },
           { text: 'Giriş Yap', onPress: () => router.push('/login' as any) },
         ]);
+        submittingRef.current = false;
         setSubmitting(false);
         return;
       }
@@ -1537,31 +1544,64 @@ export default function CreateListingScreen() {
       const createdListing = await createRes.json();
       const listingId = createdListing.id;
 
-      // 2. Upload Selected Images
+      // 2. Upload Selected Images (strict MIME normalization & error verification)
+      let uploadedCount = 0;
+      let lastImgError = '';
       if (selectedImages.length > 0 && listingId) {
-        for (const uri of selectedImages) {
+        for (let idx = 0; idx < selectedImages.length; idx++) {
+          const uri = selectedImages[idx];
           try {
             const formData = new FormData();
-            const filename = uri.split('/').pop() || 'photo.jpg';
-            const match = /\.(\w+)$/.exec(filename);
-            const type = match ? `image/${match[1]}` : 'image/jpeg';
+            const rawName = uri.split('/').pop() || `photo_${idx + 1}.jpg`;
+            const extMatch = /\.([a-zA-Z0-9]+)(?:\?.*)?$/.exec(rawName);
+            const ext = (extMatch?.[1] || 'jpg').toLowerCase();
+            const mimeType =
+              ext === 'png'
+                ? 'image/png'
+                : ext === 'webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+            const safeName =
+              ext === 'png' || ext === 'webp'
+                ? rawName
+                : `${rawName.replace(/\.[^.]+$/, '')}.jpg`;
 
             formData.append('file', {
               uri,
-              name: filename,
-              type,
+              name: safeName,
+              type: mimeType,
             } as any);
 
-            await fetch(`${API_URL}/listings/${listingId}/media`, {
+            const uploadRes = await fetch(`${API_URL}/listings/${listingId}/media`, {
               method: 'POST',
               headers: {
                 Authorization: `Bearer ${token}`,
               },
               body: formData,
             });
-          } catch (imgErr) {
+
+            if (uploadRes.ok) {
+              uploadedCount++;
+            } else {
+              const errBody = await uploadRes.json().catch(() => ({}));
+              lastImgError = errBody?.message || `HTTP ${uploadRes.status}`;
+              console.warn('Image upload rejected by server:', lastImgError);
+            }
+          } catch (imgErr: any) {
+            lastImgError = imgErr?.message || 'Ağ hatası';
             console.warn('Image upload partial error:', imgErr);
           }
+        }
+
+        if (uploadedCount === 0) {
+          // Clean up draft so we don't leave a photo-less orphan listing
+          await fetch(`${API_URL}/listings/${listingId}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => {});
+          throw new Error(
+            `Seçtiğiniz fotoğraflar yüklenemedi (${lastImgError || 'format/bağlantı hatası'}). Lütfen tekrar deneyin.`
+          );
         }
       }
 
@@ -1598,6 +1638,23 @@ export default function CreateListingScreen() {
         console.warn('Status patch warning:', errData);
       }
 
+      // 5. Lock against duplicate submission & reset wizard state BEFORE navigating away
+      hasSubmittedRef.current = true;
+      setStep(1);
+      setTitle('');
+      setPriceAmount('');
+      setKilometers('');
+      setDescription('');
+      setSelectedImages([]);
+      setSelectedPromotionSku(null);
+      setPromotionTermsAccepted(false);
+
+      const navigateToPendingListings = () =>
+        router.replace({
+          pathname: '/profile/my-listings',
+          params: { tab: 'PENDING' },
+        } as any);
+
       Alert.alert(
         'İlan Başarıyla Gönderildi! 🎉',
         selectedPromotionSku
@@ -1606,18 +1663,16 @@ export default function CreateListingScreen() {
         [
           {
             text: 'İlanlarıma Git',
-            onPress: () =>
-              router.replace({
-                pathname: '/profile/my-listings',
-                params: { tab: 'PENDING' },
-              } as any),
+            onPress: navigateToPendingListings,
           },
-        ]
+        ],
+        { cancelable: false }
       );
     } catch (e: any) {
       console.error('Submit listing error:', e);
       Alert.alert('Hata', e.message || 'İlan yayınlanırken bir sorun oluştu.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

@@ -548,6 +548,21 @@ export class ListingModerationService implements OnModuleInit {
       },
     });
 
+    // Ensure all pending photos on an approved listing are approved as well
+    try {
+      await this.prisma.listingMedia.updateMany({
+        where: {
+          listingId,
+          moderationStatus: 'PENDING' as any,
+        },
+        data: {
+          moderationStatus: 'APPROVED' as any,
+        },
+      });
+    } catch {
+      // non-blocking
+    }
+
     try {
       await (this.prisma as any).listingModerationAction.create({
         data: {

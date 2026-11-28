@@ -180,7 +180,7 @@ export function buildMarketplaceListingWhere(
 ): any {
   const now = params.now || new Date();
 
-  // Root invariants: ACTIVE status, not expired, approved media
+  // Root invariants: ACTIVE status and not expired
   const where: any = {
     status: ListingStatus.ACTIVE,
     AND: [
@@ -191,11 +191,6 @@ export function buildMarketplaceListingWhere(
         ],
       },
     ],
-    media: {
-      some: {
-        moderationStatus: MediaModerationStatus.APPROVED,
-      },
-    },
   };
 
   // Urgent promotion filter

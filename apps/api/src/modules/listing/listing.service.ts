@@ -451,13 +451,21 @@ export class ListingService {
       throw new BadRequestException('Bu ilan için en fazla 10 fotoğraf yükleyebilirsiniz.');
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      throw new BadRequestException('Her fotoğraf maksimum 5MB olmalı.');
+    if (file.size > 10 * 1024 * 1024) {
+      throw new BadRequestException('Her fotoğraf maksimum 10MB olmalı.');
     }
 
-    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowedMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestException('Desteklenen formatlar JPEG, PNG ve WebP olsun.');
+    const normalizedMime = (file.mimetype || '').toLowerCase().trim();
+    const allowedMimeTypes = [
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+      'image/heic',
+      'image/heif',
+    ];
+    if (!allowedMimeTypes.includes(normalizedMime)) {
+      throw new BadRequestException('Desteklenen formatlar JPEG, PNG ve WebP olmalıdır.');
     }
 
     // Upload to Cloudflare R2 and optimize to WebP
