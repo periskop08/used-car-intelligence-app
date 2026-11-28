@@ -398,7 +398,7 @@ export class ListingService {
     });
   }
 
-  // Seller draft listing deletion handler
+  // Seller listing soft-deletion handler (allowed for owner across all non-deleted statuses)
   async deleteDraftListing(id: string, userId: string) {
     const listing = await this.prisma.vehicleListing.findUnique({
       where: { id },
@@ -406,8 +406,8 @@ export class ListingService {
 
     if (!listing) throw new NotFoundException('İlan bulunamadı.');
     if (listing.sellerId !== userId) throw new ForbiddenException('Bu ilanı silme yetkiniz yok.');
-    if (listing.status !== ListingStatus.DRAFT) {
-      throw new BadRequestException('Sadece TASLAK (DRAFT) durumundaki ilanlar silinebilir.');
+    if (listing.status === ListingStatus.DELETED) {
+      return listing;
     }
 
     return this.prisma.vehicleListing.update({

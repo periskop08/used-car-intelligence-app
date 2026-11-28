@@ -471,16 +471,24 @@ export default function MyListingsScreen() {
                 (await AsyncStorage.getItem('token'));
               if (!token) return;
 
-              const res = await fetch(`${API_URL}/me/listings/${item.id}`, {
+              let res = await fetch(`${API_URL}/listings/${item.id}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` },
               });
+
+              if (res.status === 404 || res.status === 405) {
+                res = await fetch(`${API_URL}/listings/${item.id}/delete`, {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+              }
 
               if (res.ok) {
                 Alert.alert('Silindi', 'İlanınız başarıyla silindi.');
                 fetchMyListings();
               } else {
-                Alert.alert('Hata', 'İlan silinemedi.');
+                const err = await res.json().catch(() => ({}));
+                Alert.alert('Hata', err?.message || 'İlan silinemedi.');
               }
             } catch (e) {
               Alert.alert('Hata', 'Silme işlemi sırasında hata oluştu.');
