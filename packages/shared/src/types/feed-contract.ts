@@ -5,7 +5,7 @@
  * 2. İşiCepte Provider Posts (Content Type B)
  */
 
-export const PROVIDER_POST_INTERVAL = 5;
+export const PROVIDER_POST_INTERVAL = 3;
 
 export interface FeedSeller {
   id: string;
