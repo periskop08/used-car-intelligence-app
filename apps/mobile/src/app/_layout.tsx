@@ -83,6 +83,7 @@ export default function RootLayout() {
         <Stack.Screen name="profile/personal-info" options={{ headerShown: false }} />
         <Stack.Screen name="profile/settings" options={{ headerShown: false }} />
         <Stack.Screen name="profile/support" options={{ headerShown: false }} />
+        <Stack.Screen name="notifications" options={{ headerShown: false }} />
         <Stack.Screen name="ilan-akisi" options={{ title: 'Akış', headerBackTitle: 'Geri', headerShown: false }} />
       </Stack>
     </View>
