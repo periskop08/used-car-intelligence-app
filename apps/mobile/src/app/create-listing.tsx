@@ -356,10 +356,16 @@ export default function CreateListingScreen() {
   const [color, setColor] = useState('Beyaz');
   const [description, setDescription] = useState('');
 
-  // Technical Specs (Auto-filled by taxonomy, fully editable)
+  // Technical Specs (Auto-filled & verified by catalog taxonomy)
   const [engineDisplacement, setEngineDisplacement] = useState('');
   const [enginePower, setEnginePower] = useState('');
   const [drivetrain, setDrivetrain] = useState('FWD');
+  const [displacementVerified, setDisplacementVerified] = useState(false);
+  const [powerVerified, setPowerVerified] = useState(false);
+  const [selectedCandidateHp, setSelectedCandidateHp] = useState<number | null>(null);
+  const [techSpecsConflict, setTechSpecsConflict] = useState(false);
+  const activeVariantEnrichmentRef = useRef<string | null>(null);
+  const lastPrefetchedVariantIdRef = useRef<string | null>(null);
 
   // Condition, Paint & Tramer
   const [tramerAmount, setTramerAmount] = useState('0');
@@ -467,6 +473,212 @@ export default function CreateListingScreen() {
     }
   };
 
+  const resetTechnicalSpecs = () => {
+    activeVariantEnrichmentRef.current = null;
+    lastPrefetchedVariantIdRef.current = null;
+    setEngineDisplacement('');
+    setEnginePower('');
+    setDisplacementVerified(false);
+    setPowerVerified(false);
+    setCandidatePowers([]);
+    setSelectedCandidateHp(null);
+    setTechSpecsConflict(false);
+  };
+
+  const resolveTechnicalSpecs = async (variantId: string, forceRetry: boolean = false) => {
+    if (!variantId) return;
+    if (!forceRetry && lastPrefetchedVariantIdRef.current === variantId) {
+      return;
+    }
+    lastPrefetchedVariantIdRef.current = variantId;
+    activeVariantEnrichmentRef.current = variantId;
+    setLoadingTechSpecs(true);
+    setTechSpecsConflict(false);
+    try {
+      // 1. Read existing verified technical facts (Side-effect free GET — exact parity with Web)
+      let specs: any = null;
+      try {
+        const getRes = await fetch(`${API_URL}/vehicles/variants/${variantId}/technical-specs`);
+        if (getRes.ok) {
+          specs = await getRes.json();
+        }
+      } catch (e) {
+        console.warn('GET technical-specs failed:', e);
+      }
+
+      if (activeVariantEnrichmentRef.current !== variantId) return;
+
+      if (specs?.drivetrain) {
+        setDrivetrain(specs.drivetrain);
+      }
+
+      const initialCandidates: number[] =
+        Array.isArray(specs?.candidatePowers) && specs.candidatePowers.length > 1
+          ? specs.candidatePowers
+          : [];
+      setCandidatePowers(initialCandidates);
+
+      const initDispStatus =
+        specs?.engineDisplacement?.status ||
+        (specs?.engineDisplacement?.verified ? 'VERIFIED' : 'MISSING');
+      const initPwrStatus =
+        specs?.enginePower?.status ||
+        (specs?.enginePower?.verified ? 'VERIFIED' : 'MISSING');
+
+      const initCc =
+        specs?.engineDisplacement?.valueCc ??
+        specs?.engineDisplacement?.value ??
+        specs?.engineDisplacementCc;
+      const initHp =
+        specs?.enginePower?.valueHp ??
+        specs?.enginePower?.value ??
+        specs?.enginePowerHp;
+
+      if (initDispStatus === 'VERIFIED' && typeof initCc === 'number' && initCc > 0) {
+        setEngineDisplacement(String(initCc));
+        setDisplacementVerified(true);
+      } else {
+        setEngineDisplacement('');
+        setDisplacementVerified(false);
+      }
+
+      if (initPwrStatus === 'VERIFIED' && typeof initHp === 'number' && initHp > 0) {
+        setEnginePower(String(initHp));
+        setPowerVerified(true);
+      } else if (
+        initialCandidates.length > 1 &&
+        selectedCandidateHp &&
+        initialCandidates.includes(selectedCandidateHp)
+      ) {
+        setEnginePower(String(selectedCandidateHp));
+        setPowerVerified(true);
+      } else {
+        setEnginePower('');
+        setPowerVerified(false);
+      }
+
+      // 2. If displacement or power is MISSING or CONFLICT, trigger authenticated AI catalog enrichment
+      const needsDisplacement = initDispStatus !== 'VERIFIED';
+      const needsPower = initPwrStatus !== 'VERIFIED' && initialCandidates.length <= 1;
+
+      const authToken =
+        (await AsyncStorage.getItem('accessToken')) ||
+        (await AsyncStorage.getItem('token')) ||
+        '';
+
+      if ((needsDisplacement || needsPower) && authToken) {
+        const enrichmentPromise = fetch(
+          `${API_URL}/vehicles/variants/${variantId}/enrich-technical-specs`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${authToken}`,
+            },
+          }
+        ).then((r) => (r.ok ? r.json() : null));
+
+        const timeoutPromise = new Promise<null>((_, reject) =>
+          setTimeout(() => reject(new Error('TECHNICAL_ENRICHMENT_TIMEOUT')), 15000)
+        );
+
+        try {
+          const enriched = await Promise.race([enrichmentPromise, timeoutPromise]);
+          if (enriched) specs = enriched;
+        } catch (enrichErr) {
+          console.warn('Targeted technical enrichment timeout or error:', enrichErr);
+        }
+      }
+
+      if (activeVariantEnrichmentRef.current !== variantId) return;
+
+      if (specs?.drivetrain) {
+        setDrivetrain(specs.drivetrain);
+      }
+
+      const finalCandidates: number[] =
+        Array.isArray(specs?.candidatePowers) && specs.candidatePowers.length > 1
+          ? specs.candidatePowers
+          : initialCandidates;
+      setCandidatePowers(finalCandidates);
+
+      const finalDispStatus =
+        specs?.engineDisplacement?.status ||
+        (specs?.engineDisplacement?.verified ? 'VERIFIED' : 'MISSING');
+      const finalPwrStatus =
+        specs?.enginePower?.status ||
+        (specs?.enginePower?.verified ? 'VERIFIED' : 'MISSING');
+
+      const finalCc =
+        specs?.engineDisplacement?.valueCc ??
+        specs?.engineDisplacement?.value ??
+        specs?.engineDisplacementCc;
+      const finalHp =
+        specs?.enginePower?.valueHp ??
+        specs?.enginePower?.value ??
+        specs?.enginePowerHp;
+
+      const isDispVerified =
+        finalDispStatus === 'VERIFIED' && typeof finalCc === 'number' && finalCc > 0;
+      let isPwrVerified =
+        finalPwrStatus === 'VERIFIED' && typeof finalHp === 'number' && finalHp > 0;
+
+      if (isDispVerified) {
+        setEngineDisplacement(String(finalCc));
+        setDisplacementVerified(true);
+      } else {
+        setEngineDisplacement('');
+        setDisplacementVerified(false);
+      }
+
+      if (isPwrVerified) {
+        setEnginePower(String(finalHp));
+        setPowerVerified(true);
+      } else if (
+        finalCandidates.length > 1 &&
+        selectedCandidateHp &&
+        finalCandidates.includes(selectedCandidateHp)
+      ) {
+        setEnginePower(String(selectedCandidateHp));
+        setPowerVerified(true);
+        isPwrVerified = true;
+      } else {
+        setEnginePower('');
+        setPowerVerified(false);
+      }
+
+      setTechSpecsConflict(
+        (finalDispStatus === 'CONFLICT' || finalPwrStatus === 'CONFLICT') &&
+          finalCandidates.length <= 1
+      );
+
+      // 3. Fetch variant detail for auxiliary metadata (drivetrain / model info)
+      try {
+        const headers: Record<string, string> = {};
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+        const detailRes = await fetch(`${API_URL}/vehicles/variants/${variantId}`, { headers });
+        if (detailRes.ok && activeVariantEnrichmentRef.current === variantId) {
+          const detail = await detailRes.json();
+          setMatchedVariantDetail(detail);
+          if (!specs?.drivetrain && detail.specs?.drivetrain) {
+            setDrivetrain(detail.specs.drivetrain);
+          }
+        }
+      } catch {
+        // Non-blocking auxiliary fetch
+      }
+    } catch (e) {
+      console.warn('Could not resolve variant technical specs:', e);
+      if (activeVariantEnrichmentRef.current === variantId) {
+        setTechSpecsConflict(true);
+      }
+    } finally {
+      if (activeVariantEnrichmentRef.current === variantId) {
+        setLoadingTechSpecs(false);
+      }
+    }
+  };
+
   const handleCategorySwitch = (newCategory: VehicleCategory) => {
     if (newCategory === searchMode) return;
     setSearchMode(newCategory);
@@ -480,7 +692,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setModels([]);
     setYears([]);
     setBodyTypes([]);
@@ -502,7 +714,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setModels([]);
     setYears([]);
     setBodyTypes([]);
@@ -546,7 +758,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setYears([]);
     setBodyTypes([]);
     setEngines([]);
@@ -610,7 +822,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setBodyTypes([]);
     setEngines([]);
     setFuelTypes([]);
@@ -655,7 +867,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setEngines([]);
     setFuelTypes([]);
     setTransmissions([]);
@@ -704,7 +916,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setFuelTypes([]);
     setTransmissions([]);
     setTrims([]);
@@ -760,7 +972,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setTransmissions([]);
     setTrims([]);
 
@@ -818,7 +1030,7 @@ export default function CreateListingScreen() {
     setSelectedTrim('');
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
     setTrims([]);
 
     if (
@@ -885,7 +1097,7 @@ export default function CreateListingScreen() {
     setSelectedTrim(trimVal);
     setSelectedVariantId('');
     setMatchedVariantDetail(null);
-    setCandidatePowers([]);
+    resetTechnicalSpecs();
 
     if (
       !trimVal ||
@@ -935,68 +1147,9 @@ export default function CreateListingScreen() {
           );
         }
 
-        // Resolve technical specs (cc & HP) from catalog
-        setLoadingTechSpecs(true);
-        try {
-          const techRes = await fetch(
-            `${API_URL}/vehicle-filters/variants/${matchedId}/technical-specs`
-          );
-          if (techRes.ok) {
-            const techJson = await techRes.json();
-            if (techJson?.displacementCc) {
-              setEngineDisplacement(String(techJson.displacementCc));
-            }
-            if (Array.isArray(techJson?.candidatePowers) && techJson.candidatePowers.length > 1) {
-              setCandidatePowers(techJson.candidatePowers);
-            }
-            if (techJson?.powerHp) {
-              setEnginePower(String(techJson.powerHp));
-            }
-          }
-
-          const token =
-            (await AsyncStorage.getItem('accessToken')) || (await AsyncStorage.getItem('token'));
-          const headers: Record<string, string> = {};
-          if (token) headers['Authorization'] = `Bearer ${token}`;
-
-          const detailRes = await fetch(`${API_URL}/vehicles/variants/${matchedId}`, {
-            headers,
-          });
-          if (detailRes.ok) {
-            const detail = await detailRes.json();
-            setMatchedVariantDetail(detail);
-
-            const hp =
-              detail.powerEnrichment?.powerHp ||
-              detail.specs?.specs?.enginePowerHp ||
-              detail.specs?.specs?.powerHp ||
-              detail.specs?.enginePowerHp ||
-              detail.engine?.powerHp ||
-              detail.engine?.horsepower;
-
-            if (hp && !enginePower) {
-              setEnginePower(String(hp));
-            }
-
-            const cc =
-              detail.specs?.specs?.engineDisplacementCc ||
-              detail.specs?.engineDisplacementCc ||
-              detail.engine?.displacementCc ||
-              detail.engine?.displacement ||
-              detail.specs?.engineDisplacement;
-            if (cc && !engineDisplacement) {
-              setEngineDisplacement(String(cc));
-            }
-
-            if (detail.specs?.drivetrain) {
-              setDrivetrain(detail.specs.drivetrain);
-            }
-          }
-        } catch (e) {
-          console.warn('Could not load variant technical detail:', e);
-        } finally {
-          setLoadingTechSpecs(false);
-        }
+        // Resolve verified technical specs (cc, HP, drivetrain) from catalog + AI enrichment (Web parity)
+        setMatchingVariant(false);
+        await resolveTechnicalSpecs(matchedId);
       } else {
         setSelectedVariantId('');
       }
@@ -1880,13 +2033,25 @@ export default function CreateListingScreen() {
                         <Text style={styles.bannerSuccessDesc}>
                           {selectedBrand} {selectedModel} ({selectedYear}) • {selectedTrim}
                         </Text>
-                        {(enginePower || engineDisplacement) && (
+                        {(engineDisplacement || enginePower) ? (
                           <Text style={styles.bannerAutoFilledBadge}>
                             ⚡ Katalog Verisi:{' '}
-                            {enginePower ? `${enginePower} HP` : ''}
-                            {enginePower && engineDisplacement ? ' • ' : ''}
                             {engineDisplacement ? `${engineDisplacement} cc` : ''}
+                            {engineDisplacement && enginePower ? ' • ' : ''}
+                            {enginePower ? `${enginePower} HP` : ''}
                           </Text>
+                        ) : (
+                          !loadingTechSpecs &&
+                          candidatePowers.length <= 1 && (
+                            <TouchableOpacity
+                              onPress={() => resolveTechnicalSpecs(selectedVariantId, true)}
+                              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: '#ea580c' }}>
+                                ↻ Motor verilerini (cc / HP) tekrar doğrula
+                              </Text>
+                            </TouchableOpacity>
+                          )
                         )}
                       </View>
                     </View>
@@ -2094,18 +2259,37 @@ export default function CreateListingScreen() {
                   <View style={[styles.inputGroup, { flex: 1 }]}>
                     <View style={styles.labelWithBadgeRow}>
                       <Text style={styles.inputLabel}>Motor Hacmi (cc)</Text>
-                      {!!selectedVariantId && !!engineDisplacement && (
-                        <View style={styles.catalogBadge}>
-                          <Ionicons name="checkmark" size={10} color="#16a34a" />
-                          <Text style={styles.catalogBadgeText}>Katalog</Text>
-                        </View>
+                      {!useCustomVariant && !!selectedVariantId && (
+                        loadingTechSpecs && !displacementVerified ? (
+                          <View style={[styles.catalogBadge, { backgroundColor: '#fef3c7' }]}>
+                            <Text style={[styles.catalogBadgeText, { color: '#b45309' }]}>Doğrulanıyor...</Text>
+                          </View>
+                        ) : displacementVerified && !!engineDisplacement ? (
+                          <View style={styles.catalogBadge}>
+                            <Ionicons name="checkmark" size={10} color="#16a34a" />
+                            <Text style={styles.catalogBadgeText}>Katalogdan</Text>
+                          </View>
+                        ) : null
                       )}
                     </View>
                     <TextInput
-                      style={styles.textInput}
-                      placeholder="Örn: 1498"
+                      style={[
+                        styles.textInput,
+                        !useCustomVariant && !!selectedVariantId && displacementVerified && {
+                          backgroundColor: '#f0fdf4',
+                          borderColor: '#86efac',
+                          color: '#15803d',
+                          fontWeight: '700',
+                        },
+                      ]}
+                      placeholder={
+                        !useCustomVariant && !!selectedVariantId && loadingTechSpecs
+                          ? 'Doğrulanıyor...'
+                          : 'Örn: 1498'
+                      }
                       placeholderTextColor="#94a3b8"
                       keyboardType="numeric"
+                      editable={!(!useCustomVariant && !!selectedVariantId && displacementVerified)}
                       value={engineDisplacement}
                       onChangeText={setEngineDisplacement}
                     />
@@ -2113,23 +2297,75 @@ export default function CreateListingScreen() {
                   <View style={[styles.inputGroup, { flex: 1 }]}>
                     <View style={styles.labelWithBadgeRow}>
                       <Text style={styles.inputLabel}>Motor Gücü (HP)</Text>
-                      {!!selectedVariantId && !!enginePower && (
-                        <View style={styles.catalogBadge}>
-                          <Ionicons name="checkmark" size={10} color="#16a34a" />
-                          <Text style={styles.catalogBadgeText}>Katalog</Text>
-                        </View>
+                      {!useCustomVariant && !!selectedVariantId && (
+                        loadingTechSpecs && !powerVerified ? (
+                          <View style={[styles.catalogBadge, { backgroundColor: '#fef3c7' }]}>
+                            <Text style={[styles.catalogBadgeText, { color: '#b45309' }]}>Doğrulanıyor...</Text>
+                          </View>
+                        ) : powerVerified && !!enginePower ? (
+                          <View style={styles.catalogBadge}>
+                            <Ionicons name="checkmark" size={10} color="#16a34a" />
+                            <Text style={styles.catalogBadgeText}>Katalogdan</Text>
+                          </View>
+                        ) : candidatePowers.length > 1 ? (
+                          <View style={[styles.catalogBadge, { backgroundColor: '#ffedd5' }]}>
+                            <Text style={[styles.catalogBadgeText, { color: '#c2410c' }]}>Seçiniz</Text>
+                          </View>
+                        ) : null
                       )}
                     </View>
                     <TextInput
-                      style={styles.textInput}
-                      placeholder="Örn: 150"
+                      style={[
+                        styles.textInput,
+                        !useCustomVariant && !!selectedVariantId && powerVerified && {
+                          backgroundColor: '#f0fdf4',
+                          borderColor: '#86efac',
+                          color: '#15803d',
+                          fontWeight: '700',
+                        },
+                      ]}
+                      placeholder={
+                        !useCustomVariant && !!selectedVariantId && loadingTechSpecs
+                          ? 'Doğrulanıyor...'
+                          : candidatePowers.length > 1
+                          ? 'Aşağıdan seçin'
+                          : 'Örn: 150'
+                      }
                       placeholderTextColor="#94a3b8"
                       keyboardType="numeric"
+                      editable={!(!useCustomVariant && !!selectedVariantId && powerVerified)}
                       value={enginePower}
                       onChangeText={setEnginePower}
                     />
                   </View>
                 </View>
+
+                {!useCustomVariant &&
+                  !!selectedVariantId &&
+                  !loadingTechSpecs &&
+                  (!displacementVerified || !powerVerified) &&
+                  candidatePowers.length <= 1 && (
+                    <TouchableOpacity
+                      onPress={() => resolveTechnicalSpecs(selectedVariantId, true)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        backgroundColor: '#fff7ed',
+                        borderWidth: 1,
+                        borderColor: '#fed7aa',
+                        borderRadius: 10,
+                        paddingVertical: 8,
+                        paddingHorizontal: 12,
+                      }}
+                    >
+                      <Ionicons name="refresh" size={14} color="#ea580c" />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#c2410c' }}>
+                        Katalog motor verilerini (cc / HP) tekrar doğrula
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
                 {candidatePowers.length > 1 && (
                   <View style={styles.candidateHpBox}>
@@ -2144,7 +2380,12 @@ export default function CreateListingScreen() {
                             styles.pillBtn,
                             enginePower === String(hp) && styles.pillBtnActive,
                           ]}
-                          onPress={() => setEnginePower(String(hp))}
+                          onPress={() => {
+                            setEnginePower(String(hp));
+                            setSelectedCandidateHp(hp);
+                            setPowerVerified(true);
+                            setTechSpecsConflict(false);
+                          }}
                         >
                           <Text
                             style={[
@@ -2163,7 +2404,15 @@ export default function CreateListingScreen() {
                 {/* Çekiş Tipi */}
                 {searchMode !== 'MOTORCYCLE' && (
                   <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Çekiş Tipi</Text>
+                    <View style={styles.labelWithBadgeRow}>
+                      <Text style={styles.inputLabel}>Çekiş Tipi</Text>
+                      {!useCustomVariant && !!selectedVariantId && (
+                        <View style={styles.catalogBadge}>
+                          <Ionicons name="checkmark" size={10} color="#16a34a" />
+                          <Text style={styles.catalogBadgeText}>Katalogdan</Text>
+                        </View>
+                      )}
+                    </View>
                     <View style={styles.pillGroup}>
                       {DRIVETRAINS.map((dt) => (
                         <TouchableOpacity
