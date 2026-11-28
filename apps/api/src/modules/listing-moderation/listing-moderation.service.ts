@@ -7,6 +7,7 @@ import { ListingPromotionQueryService } from '../listing-promotion/listing-promo
 import { SubscriptionService } from '../subscription/subscription.service';
 import { Optional } from '@nestjs/common';
 import { resolveCanonicalMediaList } from '../listing/media-resolver.util';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const PRESET_REASONS = [
   { code: 'PHOTO_INSUFFICIENT', actionType: 'REVISION_REQUIRED', title: 'Araç fotoğrafları yetersiz', defaultSellerMessage: 'İlanınızdaki fotoğraflar yetersizdir. Lütfen aracın ön, arka, yan ve iç mekan fotoğraflarını net biçimde yükleyin.', requiresSellerNote: true, allowsResubmission: true },
@@ -27,6 +28,7 @@ export class ListingModerationService implements OnModuleInit {
     @Optional() private readonly refundService?: ListingPromotionRefundService,
     @Optional() private readonly queryService?: ListingPromotionQueryService,
     @Optional() private readonly subscriptionService?: SubscriptionService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
 
@@ -634,6 +636,40 @@ export class ListingModerationService implements OnModuleInit {
       },
     });
 
+    if (this.notificationsService) {
+      await this.notificationsService.notifyUser({
+        userId: l.sellerId,
+        category: 'LISTING_MODERATION',
+        type: 'LISTING_APPROVED',
+        title: isRepublish ? 'İlanınız Tekrar Yayında! 🎉' : 'İlanınız Onaylandı! 🎉',
+        body: isRepublish
+          ? `"${l.title}" ilanınız tekrar onaylandı ve kalan yayın sürenizle yayına alındı.`
+          : `"${l.title}" ilanınız onaylandı ve ${durationDays} gün boyunca yayına alındı.`,
+        entityType: 'LISTING',
+        entityId: listingId,
+        actionUrl: '/profile/my-listings?tab=ACTIVE',
+      });
+
+      if (hasActiveUrgentEntitlement || hasActiveShowcaseEntitlement) {
+        const promoName =
+          hasActiveUrgentEntitlement && hasActiveShowcaseEntitlement
+            ? 'Acil + Vitrin & Akış'
+            : hasActiveUrgentEntitlement
+            ? 'Acil İlan'
+            : 'Vitrin & Akış';
+        await this.notificationsService.notifyUser({
+          userId: l.sellerId,
+          category: 'LISTING_PROMOTION',
+          type: 'PROMOTION_ACTIVATED',
+          title: `${promoName} Promosyonunuz Aktif! 🚀`,
+          body: `"${l.title}" ilanınız artık ${promoName} ayrıcalığıyla öne çıkarılıyor.`,
+          entityType: 'LISTING',
+          entityId: listingId,
+          actionUrl: '/profile/my-listings?tab=ACTIVE',
+        });
+      }
+    }
+
     return updated;
 
   }
@@ -687,6 +723,19 @@ export class ListingModerationService implements OnModuleInit {
       });
     } catch (e) {
       // fallback
+    }
+
+    if (this.notificationsService) {
+      await this.notificationsService.notifyUser({
+        userId: l.sellerId,
+        category: 'LISTING_MODERATION',
+        type: 'LISTING_REVISION_REQUIRED',
+        title: 'İlanınız İçin Düzeltme Gerekiyor ⚠️',
+        body: `"${l.title}" ilanınız için düzenleme istendi: ${sellerMessage}`,
+        entityType: 'LISTING',
+        entityId: listingId,
+        actionUrl: '/profile/my-listings?tab=CORRECTION',
+      });
     }
 
     return updated;
@@ -758,6 +807,19 @@ export class ListingModerationService implements OnModuleInit {
       await this.refundService.refundNeverActivatedPromotion(listingId, sellerMessage || 'İlan reddedildi').catch(() => null);
     }
 
+    if (this.notificationsService) {
+      await this.notificationsService.notifyUser({
+        userId: l.sellerId,
+        category: 'LISTING_MODERATION',
+        type: 'LISTING_REJECTED',
+        title: 'İlanınız Reddedildi',
+        body: `"${l.title}" ilanınız yayın kuralları gereği reddedildi: ${sellerMessage}`,
+        entityType: 'LISTING',
+        entityId: listingId,
+        actionUrl: '/profile/my-listings?tab=PASSIVE',
+      });
+    }
+
     return updated;
   }
 
@@ -765,10 +827,25 @@ export class ListingModerationService implements OnModuleInit {
     const l = await this.prisma.vehicleListing.findUnique({ where: { id: listingId } });
     if (!l) throw new NotFoundException('İlan bulunamadı.');
 
-    return this.prisma.vehicleListing.update({
+    const updated = await this.prisma.vehicleListing.update({
       where: { id: listingId },
       data: { status: 'PASSIVE' },
     });
+
+    if (this.notificationsService) {
+      await this.notificationsService.notifyUser({
+        userId: l.sellerId,
+        category: 'LISTING_MODERATION',
+        type: 'LISTING_PASSIVED',
+        title: 'İlanınız Pasife Alındı',
+        body: `"${l.title}" ilanınız yönetim tarafından geçici olarak pasife alındı.`,
+        entityType: 'LISTING',
+        entityId: listingId,
+        actionUrl: '/profile/my-listings?tab=PASSIVE',
+      });
+    }
+
+    return updated;
   }
 
   async activateListing(listingId: string, body: any, adminUser: any) {

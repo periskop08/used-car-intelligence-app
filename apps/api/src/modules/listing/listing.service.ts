@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { CreateListingDto, UpdateListingDto, CreateLeadDto } from './listing.dto';
 import { ListingStatus, MediaModerationStatus, ListingPackageType, SubscriptionTier, PromotionLifecycleStatus, ListingPromotionType } from '@prisma/client';
@@ -6,12 +6,14 @@ import { R2Service } from './r2.service';
 import { isValidCityAndDistrict, isApprovedVehicleColor, normalizeVehicleColor, sanitizeBodyPartArrays, VEHICLE_COLORS } from '@used-car-intelligence/shared';
 import { decodeFeedCursor } from './feed-cursor.util';
 import OpenAI from 'openai';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class ListingService {
   constructor(
     private prisma: PrismaService,
     private r2Service: R2Service,
+    @Optional() private notificationsService?: NotificationsService,
   ) {}
 
   getQuotaForTier(tier: SubscriptionTier): number {
@@ -355,10 +357,47 @@ export class ListingService {
       dataToUpdate.rejectionReason = null;
     }
 
-    return this.prisma.vehicleListing.update({
+    const updated = await this.prisma.vehicleListing.update({
       where: { id },
       data: dataToUpdate,
     });
+
+    // Notify favorited users if price dropped on an ACTIVE listing
+    const oldPrice = Number(listing.priceAmount || 0);
+    const newPrice = Number(updated.priceAmount || 0);
+    if (
+      this.notificationsService &&
+      listing.status === ListingStatus.ACTIVE &&
+      oldPrice > 0 &&
+      newPrice > 0 &&
+      newPrice < oldPrice
+    ) {
+      this.prisma.favoriteListing
+        .findMany({
+          where: { listingId: id, userId: { not: userId } },
+          select: { userId: true },
+          take: 500,
+        })
+        .then((favs) => {
+          const favUserIds = favs.map((f) => f.userId);
+          if (favUserIds.length > 0) {
+            const fmtOld = new Intl.NumberFormat('tr-TR').format(oldPrice);
+            const fmtNew = new Intl.NumberFormat('tr-TR').format(newPrice);
+            return this.notificationsService!.notifyManyUsers(favUserIds, {
+              category: 'LISTING_INTERACTION',
+              type: 'PRICE_DROP',
+              title: 'Favori İlanınızda Fiyat Düştü! 📉',
+              body: `"${updated.title}" ilanının fiyatı ${fmtOld} TL'den ${fmtNew} TL'ye düştü.`,
+              entityType: 'LISTING',
+              entityId: id,
+              actionUrl: `/listings/${id}`,
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
+    return updated;
   }
 
   // Seller status change endpoint handler

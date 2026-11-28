@@ -6,8 +6,10 @@ import {
   ConflictException,
   Logger,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { R2Service } from '../listing/r2.service';
 import {
   CreateClubPostDto,
@@ -76,6 +78,7 @@ export class ClubService implements OnModuleInit {
   constructor(
     private prisma: PrismaService,
     private r2Service: R2Service,
+    @Optional() private notificationsService?: NotificationsService,
   ) {}
 
   async onModuleInit() {
@@ -572,6 +575,19 @@ export class ClubService implements OnModuleInit {
             },
           },
         });
+
+        if (this.notificationsService) {
+          await this.notificationsService.notifyUser({
+            userId: targetComment.authorId,
+            category: 'CLUB',
+            type: 'CLUB_REPLY',
+            title: 'Club Yorumunuza Yanıt Geldi 💬',
+            body: `${authorName}, “${postTitle}” paylaşımındaki yorumunuza yanıt verdi.`,
+            entityType: 'CLUB_POST',
+            entityId: postId,
+            actionUrl: '/(tabs)/club',
+          });
+        }
       } catch (e) {
         // Notification creation error should not fail comment creation
       }
@@ -2403,6 +2419,20 @@ export class ClubService implements OnModuleInit {
           where: { id: conv.id },
           data: { lastMessageAt: new Date() },
         });
+
+        if (sendNotification && this.notificationsService) {
+          const preview = content.length > 100 ? `${content.slice(0, 100)}...` : content;
+          await this.notificationsService.notifyUser({
+            userId: targetUserId,
+            category: 'ADMIN_ANNOUNCEMENT',
+            type: 'CLUB_ANNOUNCEMENT',
+            title: 'Tork Scout Club Duyurusu 📢',
+            body: preview,
+            entityType: 'MESSAGE',
+            entityId: conv.id,
+            actionUrl: `/messages/${conv.id}`,
+          });
+        }
 
         await (this.prisma as any).clubBulkMessageRecipient.create({
           data: {

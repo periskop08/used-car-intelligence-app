@@ -1,10 +1,14 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { CreateConversationDto, CreateMessageDto } from './message.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class MessageService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private notificationsService?: NotificationsService,
+  ) {}
 
   async getConversations(userId: string) {
     return this.prisma.conversation.findMany({
@@ -218,6 +222,33 @@ export class MessageService {
       where: { id: conversationId },
       data: { lastMessageAt: new Date() },
     });
+
+    if (this.notificationsService) {
+      const recipientId = conversation.buyerId === senderId ? conversation.sellerId : conversation.buyerId;
+      if (recipientId && recipientId !== senderId) {
+        const sender = await this.prisma.user.findUnique({
+          where: { id: senderId },
+          select: { firstName: true, lastName: true, username: true },
+        });
+        const senderName =
+          sender?.username ||
+          `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() ||
+          'Bir kullanıcı';
+        const preview = sanitizedBody.length > 90 ? `${sanitizedBody.slice(0, 90)}...` : sanitizedBody;
+        this.notificationsService
+          .notifyUser({
+            userId: recipientId,
+            category: 'LISTING_INTERACTION',
+            type: 'NEW_MESSAGE',
+            title: `${senderName} size mesaj gönderdi 💬`,
+            body: preview || 'Yeni bir mesajınız var.',
+            entityType: 'MESSAGE',
+            entityId: conversationId,
+            actionUrl: `/messages/${conversationId}`,
+          })
+          .catch(() => {});
+      }
+    }
 
     return message;
   }

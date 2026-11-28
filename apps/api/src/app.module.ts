@@ -26,6 +26,7 @@ import { ListingPromotionModule } from './modules/listing-promotion/listing-prom
 import { VehicleProfileModule } from './modules/vehicle-profile/vehicle-profile.module';
 import { AiTelemetryModule } from './modules/ai-telemetry/ai-telemetry.module';
 import { IsiCepteModule } from './modules/isi-cepte/isi-cepte.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 
 import { AdminAuditLogController } from './modules/admin/admin-audit-log.controller';
 import { AdminAuditLogService } from './modules/admin/admin-audit-log.service';
@@ -57,6 +58,7 @@ import { AdminAuditLogService } from './modules/admin/admin-audit-log.service';
     VehicleProfileModule,
     AiTelemetryModule,
     IsiCepteModule,
+    NotificationsModule,
   ],
   controllers: [AppController, AdminAuditLogController],
   providers: [PrismaService, AdminAuditLogService],

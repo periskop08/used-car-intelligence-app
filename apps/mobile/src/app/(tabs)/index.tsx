@@ -28,6 +28,10 @@ import UrgentBadge from '../../components/UrgentBadge';
 import ShowcaseBadge from '../../components/ShowcaseBadge';
 import TorkScoutLoader from '../../components/TorkScoutLoader';
 import { getCanonicalBrandLogoUrl, getBrandMonogram } from '@used-car-intelligence/shared';
+import {
+  fetchUnreadNotificationCount,
+  registerDevicePushToken,
+} from '../../utils/pushNotifications';
 
 const { width: windowWidth } = Dimensions.get('window');
 const API_URL = 'https://used-car-api-hzmu.onrender.com';
@@ -535,6 +539,7 @@ export default function MobileDashboard({
     role?: string;
   } | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
   const [vitrinListings, setVitrinListings] = useState<ShowcaseItem[]>([]);
   const [recentListings, setRecentListings] = useState<ShowcaseItem[]>([]);
   const [promoTab, setPromoTab] = useState<'vitrin' | 'acil'>('vitrin');
@@ -876,6 +881,8 @@ export default function MobileDashboard({
         const data = await res.json();
         setUnreadCount(Number(data?.unreadCount || data?.count || 0));
       }
+      fetchUnreadNotificationCount().then(setUnreadNotifCount).catch(() => {});
+      registerDevicePushToken().catch(() => {});
     } catch (e) {
       // silent
     }
@@ -1738,7 +1745,24 @@ export default function MobileDashboard({
               />
             </View>
 
-            <View style={styles.topRightActions}>
+            <View style={[styles.topRightActions, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+              <TouchableOpacity
+                style={styles.headerProfileButton}
+                onPress={() => router.push('/notifications' as any)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.headerProfileIconBox}>
+                  <Ionicons name="notifications-outline" size={20} color="#0f172a" />
+                </View>
+                {unreadNotifCount > 0 && (
+                  <View style={styles.headerBadge}>
+                    <Text style={styles.headerBadgeText}>
+                      {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
               <TouchableOpacity
                 style={styles.headerProfileButton}
                 onPress={() => router.navigate('/(tabs)/profile' as any)}

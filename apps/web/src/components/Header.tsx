@@ -14,6 +14,9 @@ export default function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileAccordion, setMobileAccordion] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifUnreadCount, setNotifUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [recentNotifs, setRecentNotifs] = useState<any[]>([]);
   useEffect(() => {
     document.documentElement.classList.remove("light");
     document.documentElement.classList.add("dark");
@@ -35,6 +38,58 @@ export default function Header() {
         }
       })
       .catch(() => {});
+
+    fetch(`${API_URL}/me/notifications?limit=8`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) {
+          if (typeof data.unreadCount === "number") setNotifUnreadCount(data.unreadCount);
+          if (Array.isArray(data.items)) setRecentNotifs(data.items);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const mapNotifWebUrl = (actionUrl?: string | null): string => {
+    if (!actionUrl) return "/dashboard/notifications";
+    if (actionUrl.startsWith("/profile/my-listings")) {
+      const tab = actionUrl.split("tab=")[1];
+      if (tab === "CORRECTION") return "/dashboard/listings?tab=correction";
+      if (tab === "PASSIVE") return "/dashboard/listings?tab=past";
+      return "/dashboard/listings";
+    }
+    if (actionUrl === "/(tabs)/club") return "/club";
+    if (actionUrl === "/(tabs)") return "/";
+    return actionUrl;
+  };
+
+  const handleWebNotifClick = async (n: any) => {
+    setNotifOpen(false);
+    if (!n.isRead) {
+      setNotifUnreadCount((c) => Math.max(0, c - 1));
+      setRecentNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
+      const token = localStorage.getItem("accessToken");
+      if (token) {
+        fetch(`${API_URL}/me/notifications/${n.id}/read`, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {});
+      }
+    }
+    window.location.href = mapNotifWebUrl(n.actionUrl);
+  };
+
+  const handleWebMarkAllRead = async () => {
+    const token = localStorage.getItem("accessToken");
+    if (!token) return;
+    setNotifUnreadCount(0);
+    setRecentNotifs((prev) => prev.map((x) => ({ ...x, isRead: true })));
+    fetch(`${API_URL}/me/notifications/read-all`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
   };
 
   useEffect(() => {
@@ -221,7 +276,95 @@ export default function Header() {
         
         {/* User profile dropdown or Sign In */}
         {user ? (
-          <div className="relative">
+          <div className="flex items-center gap-3">
+            {/* Notification Bell Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setNotifOpen(!notifOpen);
+                  setDropdownOpen(false);
+                }}
+                aria-label="Bildirimler"
+                className="w-10 h-10 rounded-2xl bg-slate-900/60 border border-white/10 hover:border-orange-500/50 flex items-center justify-center text-slate-200 transition cursor-pointer relative"
+              >
+                <span className="text-base">🔔</span>
+                {notifUnreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 bg-gradient-to-r from-red-600 to-orange-500 text-white font-black text-[10px] min-w-[20px] h-[20px] px-1 rounded-full flex items-center justify-center border-2 border-[#020617] shadow-lg shadow-red-500/30">
+                    {notifUnreadCount > 99 ? "99+" : notifUnreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+                  <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-[#0b0f19]/95 backdrop-blur-md border border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50">
+                    <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-white">Bildirimler</span>
+                        {notifUnreadCount > 0 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-400">
+                            {notifUnreadCount} yeni
+                          </span>
+                        )}
+                      </div>
+                      {notifUnreadCount > 0 && (
+                        <button
+                          onClick={handleWebMarkAllRead}
+                          className="text-[11px] font-semibold text-orange-400 hover:text-orange-300 cursor-pointer"
+                        >
+                          Tümünü Oku
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-80 overflow-y-auto divide-y divide-white/5">
+                      {recentNotifs.length === 0 ? (
+                        <div className="px-4 py-8 text-center text-xs text-slate-400">
+                          Henüz bildiriminiz bulunmuyor.
+                        </div>
+                      ) : (
+                        recentNotifs.map((n) => (
+                          <button
+                            key={n.id}
+                            onClick={() => handleWebNotifClick(n)}
+                            className={`w-full text-left px-4 py-3 hover:bg-white/5 transition cursor-pointer flex items-start gap-2.5 ${
+                              !n.isRead ? "bg-orange-500/5" : ""
+                            }`}
+                          >
+                            <span
+                              className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                                !n.isRead ? "bg-orange-500" : "bg-transparent"
+                              }`}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-bold text-slate-100 line-clamp-1">{n.title}</p>
+                              <p className="text-[11px] text-slate-400 line-clamp-2 mt-0.5">{n.body}</p>
+                              <p className="text-[10px] text-slate-500 mt-1">
+                                {new Date(n.createdAt).toLocaleString("tr-TR", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </p>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                    <a
+                      href="/dashboard/notifications"
+                      onClick={() => setNotifOpen(false)}
+                      className="block text-center py-2.5 text-xs font-bold text-orange-400 hover:bg-white/5 border-t border-white/10 transition"
+                    >
+                      Tüm Bildirimleri Gör →
+                    </a>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="relative">
             <button
               onClick={() => setDropdownOpen(!dropdownOpen)}
               className="flex items-center gap-3 bg-slate-900/60 border border-white/10 px-4 py-2 rounded-2xl hover:border-orange-500/50 transition cursor-pointer select-none relative"
@@ -378,6 +521,7 @@ export default function Header() {
                 </div>
               </>
             )}
+            </div>
           </div>
         ) : (
           <div className="hidden md:flex items-center gap-2.5">

@@ -250,6 +250,8 @@ model User {
   bulkMessageRecipients       ClubBulkMessageRecipient[] @relation("BulkMessageRecipientUser")
   analyticsEvents             AnalyticsEvent[]          @relation("UserAnalyticsEvents")
   reportExportJobs            ReportExportJob[]         @relation("ReportExportJobUser")
+  notifications               UserNotification[]        @relation("UserNotifications")
+  pushTokens                  UserPushToken[]           @relation("UserPushTokens")
 
   preferredCountry   Country?                  @relation("UserPreferredCountry", fields: [preferredCountryId], references: [id])
   createdVariants    VehicleVariant[]          @relation("VariantCreatedBy")
@@ -3473,5 +3475,48 @@ model VerifiedSpecLibrary {
   @@index([brand, model, year])
   @@index([variantId])
   @@index([modelId])
+}
+
+// =========================================================================
+// UNIFIED USER NOTIFICATIONS & EXPO PUSH TOKENS
+// =========================================================================
+
+model UserNotification {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  category    String    // LISTING_MODERATION | LISTING_EXPIRY | LISTING_PROMOTION | LISTING_INTERACTION | CLUB | ACCOUNT | ADMIN_ANNOUNCEMENT
+  type        String    // LISTING_APPROVED | LISTING_REVISION_REQUIRED | LISTING_REJECTED | LISTING_PASSIVED | LISTING_EXPIRING_7D | LISTING_EXPIRING_3D | LISTING_EXPIRING_1D | LISTING_EXPIRED | PROMOTION_ACTIVATED | PROMOTION_EXPIRING_1D | NEW_MESSAGE | PRICE_DROP | CLUB_REPLY | CLUB_ANNOUNCEMENT | CLUB_RESTRICTION | SUBSCRIPTION_ACTIVE | SUPPORT_REPLY
+  title       String
+  body        String    @db.Text
+
+  entityType  String?   // LISTING | CLUB_POST | MESSAGE | SUBSCRIPTION | SUPPORT
+  entityId    String?
+  actionUrl   String?   // Deep link path e.g. /profile/my-listings?tab=ACTIVE
+  metadata    Json?
+  dedupeKey   String?   @unique
+
+  isRead      Boolean   @default(false)
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
+}
+
+model UserPushToken {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation("UserPushTokens", fields: [userId], references: [id], onDelete: Cascade)
+
+  token       String   @unique
+  platform    String   @default("ios") // ios | android | web
+  isActive    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, isActive])
 }
 
