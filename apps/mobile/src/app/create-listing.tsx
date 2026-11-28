@@ -485,17 +485,102 @@ export default function CreateListingScreen() {
     setTechSpecsConflict(false);
   };
 
-  const resolveTechnicalSpecs = async (variantId: string, forceRetry: boolean = false) => {
-    if (!variantId) return;
-    if (!forceRetry && lastPrefetchedVariantIdRef.current === variantId) {
+  const resolveTechnicalSpecs = async (
+    variantId: string,
+    forceRetry: boolean = false,
+    ctx?: {
+      vehicleType?: string;
+      brand?: string;
+      model?: string;
+      year?: string;
+      bodyType?: string;
+      engine?: string;
+      fuelType?: string;
+      transmission?: string;
+      trim?: string;
+      modelId?: string;
+    }
+  ) => {
+    const brandVal = ctx?.brand || selectedBrand;
+    const modelVal = ctx?.model || selectedModel;
+    const yearVal = ctx?.year || selectedYear;
+    const bodyVal = ctx?.bodyType || selectedBodyType;
+    const engineVal = ctx?.engine || selectedEngine;
+    const fuelVal = ctx?.fuelType || selectedFuelType;
+    const transVal = ctx?.transmission || selectedTransmission;
+    const trimVal = ctx?.trim || selectedTrim;
+    const typeVal = ctx?.vehicleType || searchMode;
+    const requestKey = variantId || `${typeVal}:${brandVal}:${modelVal}:${yearVal}:${engineVal}:${trimVal}`;
+
+    if (!requestKey) return;
+    if (!forceRetry && lastPrefetchedVariantIdRef.current === requestKey) {
       return;
     }
-    lastPrefetchedVariantIdRef.current = variantId;
-    activeVariantEnrichmentRef.current = variantId;
+    lastPrefetchedVariantIdRef.current = requestKey;
+    activeVariantEnrichmentRef.current = requestKey;
     setLoadingTechSpecs(true);
     setTechSpecsConflict(false);
     try {
-      // 1. Read existing verified technical facts (Side-effect free GET — exact parity with Web)
+      // 0. PRIMARY: Live Spec Verification & Verified Spec Library (EXACT Web parity: POST /vehicle-specs/verify-live)
+      if (brandVal && modelVal) {
+        try {
+          const liveRes = await fetch(`${API_URL}/vehicle-specs/verify-live`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              vehicleType: typeVal,
+              brand: brandVal,
+              model: modelVal,
+              year: yearVal,
+              bodyType: bodyVal,
+              engine: engineVal,
+              fuelType: fuelVal,
+              transmission: transVal,
+              trim: trimVal,
+              variantId: variantId || undefined,
+              modelId: ctx?.modelId || undefined,
+            }),
+          });
+
+          if (activeVariantEnrichmentRef.current !== requestKey) return;
+
+          if (liveRes.ok) {
+            const liveJson = await liveRes.json();
+            const liveData = liveJson?.success ? liveJson.data : null;
+            if (liveData && liveData.displacementCc > 0 && liveData.powerHp > 0) {
+              setEngineDisplacement(String(liveData.displacementCc));
+              setEnginePower(String(liveData.powerHp));
+              setCandidatePowers(
+                Array.isArray(liveData.candidatePowers) && liveData.candidatePowers.length > 0
+                  ? liveData.candidatePowers
+                  : [liveData.powerHp]
+              );
+              setDisplacementVerified(true);
+              setPowerVerified(true);
+              setTechSpecsConflict(false);
+
+              // Also fetch drivetrain/detail silently in background if variantId exists
+              if (variantId) {
+                fetch(`${API_URL}/vehicles/variants/${variantId}/technical-specs`)
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((sp) => {
+                    if (activeVariantEnrichmentRef.current === requestKey && sp?.drivetrain) {
+                      setDrivetrain(sp.drivetrain);
+                    }
+                  })
+                  .catch(() => {});
+              }
+              return;
+            }
+          }
+        } catch (liveErr) {
+          console.warn('POST /vehicle-specs/verify-live failed, falling back:', liveErr);
+        }
+      }
+
+      if (!variantId) return;
+
+      // 1. FALLBACK: Read existing verified technical facts (Side-effect free GET)
       let specs: any = null;
       try {
         const getRes = await fetch(`${API_URL}/vehicles/variants/${variantId}/technical-specs`);
@@ -506,7 +591,7 @@ export default function CreateListingScreen() {
         console.warn('GET technical-specs failed:', e);
       }
 
-      if (activeVariantEnrichmentRef.current !== variantId) return;
+      if (activeVariantEnrichmentRef.current !== requestKey) return;
 
       if (specs?.drivetrain) {
         setDrivetrain(specs.drivetrain);
@@ -590,7 +675,7 @@ export default function CreateListingScreen() {
         }
       }
 
-      if (activeVariantEnrichmentRef.current !== variantId) return;
+      if (activeVariantEnrichmentRef.current !== requestKey) return;
 
       if (specs?.drivetrain) {
         setDrivetrain(specs.drivetrain);
@@ -657,7 +742,7 @@ export default function CreateListingScreen() {
         const headers: Record<string, string> = {};
         if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
         const detailRes = await fetch(`${API_URL}/vehicles/variants/${variantId}`, { headers });
-        if (detailRes.ok && activeVariantEnrichmentRef.current === variantId) {
+        if (detailRes.ok && activeVariantEnrichmentRef.current === requestKey) {
           const detail = await detailRes.json();
           setMatchedVariantDetail(detail);
           if (!specs?.drivetrain && detail.specs?.drivetrain) {
@@ -669,11 +754,11 @@ export default function CreateListingScreen() {
       }
     } catch (e) {
       console.warn('Could not resolve variant technical specs:', e);
-      if (activeVariantEnrichmentRef.current === variantId) {
+      if (activeVariantEnrichmentRef.current === requestKey) {
         setTechSpecsConflict(true);
       }
     } finally {
-      if (activeVariantEnrichmentRef.current === variantId) {
+      if (activeVariantEnrichmentRef.current === requestKey) {
         setLoadingTechSpecs(false);
       }
     }
@@ -1147,9 +1232,20 @@ export default function CreateListingScreen() {
           );
         }
 
-        // Resolve verified technical specs (cc, HP, drivetrain) from catalog + AI enrichment (Web parity)
+        // Resolve verified technical specs (cc, HP, drivetrain) via POST /vehicle-specs/verify-live (exact Web parity)
         setMatchingVariant(false);
-        await resolveTechnicalSpecs(matchedId);
+        await resolveTechnicalSpecs(json.variantId || matchedId, false, {
+          vehicleType: searchMode,
+          brand: currentBrand,
+          model: currentModel,
+          year: String(currentYear),
+          bodyType: currentBody,
+          engine: currentEngine,
+          fuelType: currentFuel,
+          transmission: currentTrans,
+          trim: trimVal,
+          modelId: json.modelId || undefined,
+        });
       } else {
         setSelectedVariantId('');
       }
