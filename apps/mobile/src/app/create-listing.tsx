@@ -1606,7 +1606,11 @@ export default function CreateListingScreen() {
         [
           {
             text: 'İlanlarıma Git',
-            onPress: () => router.push('/(tabs)/listings' as any),
+            onPress: () =>
+              router.replace({
+                pathname: '/profile/my-listings',
+                params: { tab: 'PENDING' },
+              } as any),
           },
         ]
       );
