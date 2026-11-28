@@ -60,6 +60,7 @@ export default function Header() {
       if (tab === "PASSIVE") return "/dashboard/listings?tab=past";
       return "/dashboard/listings";
     }
+    if (actionUrl === "/profile/admin") return "/admin/listings";
     if (actionUrl === "/(tabs)/club") return "/club";
     if (actionUrl === "/(tabs)") return "/";
     return actionUrl;

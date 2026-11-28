@@ -98,6 +98,21 @@ export class NotificationsController {
     return this.notificationsService.unregisterPushToken(user.id, body?.token);
   }
 
+  @Get('admin/notifications/pending-summary')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Admin: Bekleyen ilan, club gönderisi ve şikayet sayaç özeti (Smart Polling)' })
+  async getAdminPendingSummary(@GetUser() user: UserPayload) {
+    if (
+      user.role !== 'ADMIN' &&
+      user.role !== 'SUPER_ADMIN' &&
+      user.role !== 'MODERATOR'
+    ) {
+      throw new ForbiddenException('Bu işlem için yönetici yetkisi gerekir.');
+    }
+    return this.notificationsService.getAdminPendingSummary();
+  }
+
   @Post('admin/notifications/broadcast')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

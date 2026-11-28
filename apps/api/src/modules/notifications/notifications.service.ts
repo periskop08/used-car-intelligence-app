@@ -241,6 +241,57 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Notifies all active ADMIN / SUPER_ADMIN accounts (in-app + Expo Push).
+   */
+  async notifyAdmins(payload: Omit<NotifyUserPayload, 'userId' | 'dedupeKey'>) {
+    try {
+      const admins = await this.prisma.user.findMany({
+        where: {
+          isActive: true,
+          role: { in: ['ADMIN', 'SUPER_ADMIN'] as any },
+        },
+        select: { id: true },
+        take: 100,
+      });
+      const adminIds = admins.map((a) => a.id);
+      if (adminIds.length === 0) return { count: 0 };
+      return this.notifyManyUsers(adminIds, payload);
+    } catch (err: any) {
+      this.logger.warn(`notifyAdmins failed: ${err?.message || err}`);
+      return { count: 0 };
+    }
+  }
+
+  /**
+   * Lightweight count-only summary for Admin Panel Smart Polling (every 25s).
+   */
+  async getAdminPendingSummary() {
+    const [pendingListings, pendingClubPosts, pendingClubReports] = await Promise.all([
+      this.prisma.vehicleListing.count({
+        where: {
+          status: { in: ['PENDING_REVIEW', 'PENDING_APPROVAL', 'DETAILED_REVIEW'] as any },
+        },
+      }),
+      this.prisma.clubPost
+        .count({ where: { status: 'PENDING_REVIEW' as any } })
+        .catch(() => 0),
+      (this.prisma as any).clubReport
+        ? (this.prisma as any).clubReport
+            .count({ where: { status: 'OPEN' } })
+            .catch(() => 0)
+        : Promise.resolve(0),
+    ]);
+
+    return {
+      pendingListings,
+      pendingClubPosts,
+      pendingClubReports,
+      totalPending: pendingListings + pendingClubPosts + pendingClubReports,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
    * Sends push notifications via Expo Push API in chunks of 100.
    * Automatically deactivates invalid / unregistered device tokens.
    */

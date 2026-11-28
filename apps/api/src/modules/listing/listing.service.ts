@@ -455,10 +455,26 @@ export class ListingService {
       dataToUpdate.rejectionReason = null;
     }
 
-    return this.prisma.vehicleListing.update({
+    const updated = await this.prisma.vehicleListing.update({
       where: { id },
       data: dataToUpdate,
     });
+
+    if (effectiveStatus === ListingStatus.PENDING_REVIEW && this.notificationsService) {
+      this.notificationsService
+        .notifyAdmins({
+          category: 'LISTING_MODERATION',
+          type: 'ADMIN_NEW_PENDING_LISTING',
+          title: 'Yeni İlan Onay Bekliyor 📋',
+          body: `"${listing.title}" ilanı moderasyon onay kuyruğuna gönderildi.`,
+          entityType: 'LISTING',
+          entityId: id,
+          actionUrl: '/profile/admin',
+        })
+        .catch(() => {});
+    }
+
+    return updated;
   }
 
   // Seller listing soft-deletion handler (allowed for owner across all non-deleted statuses)
@@ -493,12 +509,28 @@ export class ListingService {
       throw new BadRequestException('İlanı incelemeye göndermek için onaylı bir araç rengi seçimi zorunludur.');
     }
 
-    return this.prisma.vehicleListing.update({
+    const updated = await this.prisma.vehicleListing.update({
       where: { id },
       data: {
         status: ListingStatus.PENDING_REVIEW,
       },
     });
+
+    if (this.notificationsService) {
+      this.notificationsService
+        .notifyAdmins({
+          category: 'LISTING_MODERATION',
+          type: 'ADMIN_RESUBMITTED_LISTING',
+          title: 'Düzeltilen İlan Tekrar Onayda 📋',
+          body: `"${listing.title}" ilanı satıcı tarafından düzenlenip tekrar onaya gönderildi.`,
+          entityType: 'LISTING',
+          entityId: id,
+          actionUrl: '/profile/admin',
+        })
+        .catch(() => {});
+    }
+
+    return updated;
   }
 
   // Add media and enforce rules

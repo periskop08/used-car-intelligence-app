@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -14,6 +14,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Switch,
+  AppState,
 } from 'react-native';
 import { SafeAreaView as NativeSafeAreaView } from 'react-native-safe-area-context';
 const SafeAreaView = NativeSafeAreaView as any;
@@ -1421,6 +1422,60 @@ export default function AdminScreen() {
     }
   };
 
+  // Smart Background Queue Polling (every 25s while app is in foreground)
+  const [livePendingBanner, setLivePendingBanner] = useState<string | null>(null);
+  const prevPendingRef = useRef<{
+    pendingListings: number;
+    pendingClubPosts: number;
+    pendingClubReports: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const pollPending = async () => {
+      if (AppState.currentState !== 'active') return;
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const res = await fetch(`${API_URL}/admin/notifications/pending-summary`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const prev = prevPendingRef.current;
+        if (prev) {
+          const lDiff = (data.pendingListings || 0) - prev.pendingListings;
+          const cDiff = (data.pendingClubPosts || 0) - prev.pendingClubPosts;
+          const rDiff = (data.pendingClubReports || 0) - prev.pendingClubReports;
+          const parts: string[] = [];
+          if (lDiff > 0) parts.push(`+${lDiff} ilan`);
+          if (cDiff > 0) parts.push(`+${cDiff} club`);
+          if (rDiff > 0) parts.push(`+${rDiff} şikayet`);
+          if (parts.length > 0) {
+            setLivePendingBanner(`Yeni onay talebi geldi (${parts.join(', ')})`);
+          }
+        }
+        prevPendingRef.current = {
+          pendingListings: Number(data.pendingListings || 0),
+          pendingClubPosts: Number(data.pendingClubPosts || 0),
+          pendingClubReports: Number(data.pendingClubReports || 0),
+        };
+      } catch {
+        // silent
+      }
+    };
+
+    pollPending();
+    const interval = setInterval(pollPending, 25_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') pollPending();
+    });
+
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+    };
+  }, []);
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* TOP BAR */}
@@ -1437,10 +1492,53 @@ export default function AdminScreen() {
           </View>
           <Text style={styles.headerSubtitle}>Mobil Operasyon & Moderasyon Merkezi</Text>
         </View>
-        <TouchableOpacity style={styles.refreshBtn} onPress={handleRefreshCurrent}>
+        <TouchableOpacity
+          style={styles.refreshBtn}
+          onPress={() => {
+            setLivePendingBanner(null);
+            handleRefreshCurrent();
+          }}
+        >
           <Ionicons name="refresh" size={18} color="#f97316" />
         </TouchableOpacity>
       </View>
+
+      {livePendingBanner && (
+        <View
+          style={{
+            marginHorizontal: 14,
+            marginTop: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            borderRadius: 12,
+            backgroundColor: 'rgba(249, 115, 22, 0.16)',
+            borderWidth: 1,
+            borderColor: 'rgba(249, 115, 22, 0.45)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: '#fed7aa' }}>
+            🔔 {livePendingBanner}
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              setLivePendingBanner(null);
+              handleRefreshCurrent();
+            }}
+            style={{
+              backgroundColor: '#ea580c',
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>Yenile</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* MAIN SECTION TABS (İLANLAR vs TORK SCOUT CLUB) */}
       <View style={styles.mainTabsContainer}>
