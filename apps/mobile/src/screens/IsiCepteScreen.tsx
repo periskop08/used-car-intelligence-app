@@ -1406,7 +1406,7 @@ export default function IsiCepteOneriyorScreen() {
                       style={{ width: 16, height: 16, borderRadius: 4 }}
                       resizeMode="contain"
                     />
-                    <Text style={styles.cardOutboundBtnText}>İşiCepte'de Aç</Text>
+                    <Text style={styles.cardOutboundBtnText}>İşi Cepte&apos;de Aç</Text>
                   </TouchableOpacity>
 
                   {item.phone ? (
@@ -1774,7 +1774,7 @@ export default function IsiCepteOneriyorScreen() {
                       style={{ width: 18, height: 18, borderRadius: 4 }}
                       resizeMode="contain"
                     />
-                    <Text style={styles.detailIsiCepteBtnText}>İşiCepte'de Aç</Text>
+                    <Text style={styles.detailIsiCepteBtnText}>İşi Cepte&apos;de Aç</Text>
                   </TouchableOpacity>
                 </View>
               </ScrollView>

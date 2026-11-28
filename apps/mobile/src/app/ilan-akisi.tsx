@@ -33,6 +33,7 @@ import TorkScoutLoader from '../components/TorkScoutLoader';
 import ShowcaseBadge from '../components/ShowcaseBadge';
 import VehicleConditionVisualizer, { PART_LABELS, CompactMobileVehicleBodySvg } from '../components/VehicleConditionVisualizer';
 import { useDeviceSafeArea } from '../utils/deviceSafeArea';
+import { openIsiCepteAppOrStore } from '../components/IsiCepteRecommendationWidget';
 
 function SwipeUpHandCoachmark() {
   const progress = useRef(new Animated.Value(0)).current;
@@ -729,7 +730,7 @@ export default function ListingFeedScreen() {
               </Text>
             </TouchableOpacity>
 
-            <Text style={styles.feedTitle}>🔧 İŞİCEPTE USTA</Text>
+            <Text style={styles.feedTitle}>🔧 İŞİ CEPTE USTA</Text>
 
             <View style={styles.row}>
               <TouchableOpacity
@@ -780,7 +781,7 @@ export default function ListingFeedScreen() {
               </View>
 
               <View style={styles.providerTypeBadge}>
-                <Text style={styles.providerTypeBadgeText}>İŞİCEPTE USTA</Text>
+                <Text style={styles.providerTypeBadgeText}>İŞİ CEPTE USTA</Text>
               </View>
             </View>
 
@@ -1857,16 +1858,15 @@ export default function ListingFeedScreen() {
                   onPress={() => {
                     const post = selectedProviderPost;
                     setSelectedProviderPost(null);
-                    if (post.profileUrl) {
-                      Linking.openURL(post.profileUrl).catch(() => {});
-                    } else {
-                      router.push('/isicepte' as any);
-                    }
+                    openIsiCepteAppOrStore({
+                      id: post.id,
+                      isicepteProfileUrl: post.profileUrl,
+                    });
                   }}
                   style={[styles.modalDoneBtn, { flex: 1.4, marginTop: 0 }]}
                 >
                   <Text style={styles.modalDoneText}>
-                    {selectedProviderPost.profileUrl ? "İşiCepte'de Profili Aç ➔" : 'Tüm Servisleri Gör ➔'}
+                    İşi Cepte&apos;de Profili Aç ➔
                   </Text>
                 </TouchableOpacity>
               </View>
