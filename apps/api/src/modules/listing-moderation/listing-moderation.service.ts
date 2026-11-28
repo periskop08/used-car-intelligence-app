@@ -534,17 +534,29 @@ export class ListingModerationService implements OnModuleInit {
     const tier = l.seller?.subscriptionTier;
     const durationDays = await this.getAuthoritativeListingDurationDays(l.sellerId, tier as any);
 
-    // The publication period strictly starts from approval time (now),
-    // ensuring moderation review time does not shorten the seller's active publication period
-    const expiresAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+    // Anti-abuse duration policy:
+    // - First-time publication: starts fresh from approval time (now + durationDays).
+    // - Republishing a previously published listing (e.g. after SOLD or revision):
+    //   strictly preserves original publishedAt and expiresAt so duration NEVER resets.
+    const isRepublish = !!(l.publishedAt && l.expiresAt);
+    if (isRepublish && new Date(l.expiresAt!) <= now) {
+      throw new BadRequestException(
+        'Bu ilanın orijinal yayın süresi dolmuştur; süre sıfırlanarak tekrar onaylanamaz.'
+      );
+    }
+
+    const effectivePublishedAt = isRepublish ? l.publishedAt! : now;
+    const effectiveExpiresAt = isRepublish
+      ? l.expiresAt!
+      : new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
     const updated = await this.prisma.vehicleListing.update({
       where: { id: listingId },
       data: {
         status: 'ACTIVE',
-        publishedAt: now,
-        expiresAt,
-        listingDurationDays: durationDays,
+        publishedAt: effectivePublishedAt,
+        expiresAt: effectiveExpiresAt,
+        listingDurationDays: isRepublish ? l.listingDurationDays || durationDays : durationDays,
       },
     });
 

@@ -361,58 +361,72 @@ export default function MyListingsScreen() {
 
   const handleToggleStatus = async (item: ListingItem) => {
     const isCurrentlyActive = item.status === 'ACTIVE';
-    const newStatus = isCurrentlyActive ? 'PASSIVE' : 'ACTIVE';
-    const actionText = isCurrentlyActive ? 'Yayından Kaldır' : 'Yeniden Yayına Al';
+    const isSold = item.status === 'SOLD';
+    const newStatus = isCurrentlyActive ? 'PASSIVE' : isSold ? 'PENDING_REVIEW' : 'ACTIVE';
+    const actionText = isCurrentlyActive
+      ? 'Pasife Al'
+      : isSold
+      ? 'Tekrar Onaya Gönder'
+      : 'Yeniden Yayına Al';
 
-    Alert.alert(
-      actionText,
-      `Bu ilanı ${isCurrentlyActive ? 'yayından kaldırmak' : 'tekrar yayına almak'} istediğinize emin misiniz?`,
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        {
-          text: actionText,
-          onPress: async () => {
-            try {
-              const token =
-                (await AsyncStorage.getItem('accessToken')) ||
-                (await AsyncStorage.getItem('token'));
-              if (!token) return;
+    if (isSold && item.expiresAt && new Date(item.expiresAt) <= new Date()) {
+      Alert.alert(
+        'Yayın Süresi Doldu',
+        'Bu ilanın orijinal yayın süresi dolmuştur. Süre sıfırlanamadığı için yeni ilan oluşturmanız gerekmektedir.'
+      );
+      return;
+    }
 
-              const res = await fetch(`${API_URL}/me/listings/${item.id}/status`, {
-                method: 'PATCH',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify({ status: newStatus }),
-              });
+    const confirmMessage = isCurrentlyActive
+      ? 'Bu ilanı geçici olarak yayından kaldırmak istediğinize emin misiniz?'
+      : isSold
+      ? 'Satıldı olarak işaretlenen bu ilan tekrar admin onayına gönderilecektir. Onaylandığında kalan yayın süreniz kaldığı yerden devam eder (süre sıfırlanmaz).'
+      : 'Bu ilanı kalan yayın sürenizle tekrar yayına almak istediğinize emin misiniz?';
 
-              if (res.ok) {
-                Alert.alert('Bilgi', `İlanınız ${isCurrentlyActive ? 'yayından kaldırıldı' : 'yayına alındı'}.`);
-                fetchMyListings();
+    Alert.alert(actionText, confirmMessage, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: actionText,
+        onPress: async () => {
+          try {
+            const token =
+              (await AsyncStorage.getItem('accessToken')) ||
+              (await AsyncStorage.getItem('token'));
+            if (!token) return;
+
+            const res = await fetch(`${API_URL}/listings/${item.id}/status`, {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ status: newStatus }),
+            });
+
+            if (res.ok) {
+              if (isSold) {
+                Alert.alert(
+                  'Onaya Gönderildi',
+                  'İlanınız tekrar admin onay kuyruğuna alındı. Onaylandığında kalan sürenizden devam ederek yayına girecektir.'
+                );
+                setActiveTab('PENDING');
               } else {
-                const fbRes = await fetch(`${API_URL}/listings/${item.id}`, {
-                  method: 'PATCH',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                  },
-                  body: JSON.stringify({ status: newStatus }),
-                });
-                if (fbRes.ok) {
-                  Alert.alert('Bilgi', `İlanınız ${isCurrentlyActive ? 'yayından kaldırıldı' : 'yayına alındı'}.`);
-                  fetchMyListings();
-                } else {
-                  Alert.alert('Hata', 'Durum güncellenemedi.');
-                }
+                Alert.alert(
+                  'Bilgi',
+                  `İlanınız ${isCurrentlyActive ? 'pasife alındı' : 'yayına alındı'}.`
+                );
               }
-            } catch (e) {
-              Alert.alert('Hata', 'Bağlantı hatası oluştu.');
+              fetchMyListings();
+            } else {
+              const err = await res.json().catch(() => ({}));
+              Alert.alert('Hata', err?.message || 'İlan durumu güncellenemedi.');
             }
-          },
+          } catch (e) {
+            Alert.alert('Hata', 'Bağlantı hatası oluştu.');
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   const handleMarkAsSold = (item: ListingItem) => {
@@ -776,20 +790,22 @@ export default function MyListingsScreen() {
                       </TouchableOpacity>
                     )}
 
-                    <TouchableOpacity
-                      style={styles.cardActionBtn}
-                      activeOpacity={0.7}
-                      onPress={() => handleToggleStatus(item)}
-                    >
-                      <Ionicons
-                        name={item.status === 'ACTIVE' ? 'pause-circle-outline' : 'play-circle-outline'}
-                        size={14}
-                        color="#334155"
-                      />
-                      <Text style={[styles.cardActionBtnText, { color: '#334155' }]} numberOfLines={1}>
-                        {item.status === 'ACTIVE' ? 'Pasife Al' : 'Yayına Al'}
-                      </Text>
-                    </TouchableOpacity>
+                    {item.status !== 'PENDING_REVIEW' && item.status !== 'PENDING_APPROVAL' && (
+                      <TouchableOpacity
+                        style={styles.cardActionBtn}
+                        activeOpacity={0.7}
+                        onPress={() => handleToggleStatus(item)}
+                      >
+                        <Ionicons
+                          name={item.status === 'ACTIVE' ? 'pause-circle-outline' : 'play-circle-outline'}
+                          size={14}
+                          color="#334155"
+                        />
+                        <Text style={[styles.cardActionBtnText, { color: '#334155' }]} numberOfLines={1}>
+                          {item.status === 'ACTIVE' ? 'Pasife Al' : 'Yayına Al'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                       style={[styles.cardActionBtn, styles.cardActionBtnDanger]}

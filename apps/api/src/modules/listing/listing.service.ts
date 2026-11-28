@@ -370,11 +370,30 @@ export class ListingService {
     if (!listing) throw new NotFoundException('Listing not found.');
     if (listing.sellerId !== userId) throw new ForbiddenException('Not authorized.');
 
-    if (status === ListingStatus.PENDING_REVIEW) {
-      if (listing.media.length === 0) {
+    const now = new Date();
+    let effectiveStatus = status;
+
+    // Anti-abuse & moderation gate for SOLD listings:
+    // A listing marked as SOLD cannot jump straight back to ACTIVE without admin re-approval,
+    // and cannot be republished if its original publication window (expiresAt) has already expired.
+    if (
+      listing.status === ListingStatus.SOLD &&
+      (status === ListingStatus.ACTIVE || status === ListingStatus.PENDING_REVIEW)
+    ) {
+      if (listing.expiresAt && new Date(listing.expiresAt) <= now) {
+        throw new BadRequestException(
+          'Bu ilanın orijinal yayın süresi dolmuştur. Tekrar yayınlamak için yeni ilan oluşturmalısınız.'
+        );
+      }
+      effectiveStatus = ListingStatus.PENDING_REVIEW;
+    }
+
+    if (effectiveStatus === ListingStatus.PENDING_REVIEW) {
+      const isRepublishFromPublished = !!listing.publishedAt;
+      if (!isRepublishFromPublished && listing.media.length === 0) {
         throw new BadRequestException('PENDING_REVIEW durumuna geçmek için en az 1 görsel eklemelisiniz.');
       }
-      if (!listing.vehicleVariantId) {
+      if (!listing.vehicleVariantId && !listing.customBrand) {
         throw new BadRequestException('İlanı incelemeye göndermek için araç varyantı seçimi zorunludur.');
       }
       if (!listing.color || !isApprovedVehicleColor(listing.color)) {
@@ -382,13 +401,18 @@ export class ListingService {
       }
     }
 
-    if (status === ListingStatus.ACTIVE) {
+    if (effectiveStatus === ListingStatus.ACTIVE) {
+      if (listing.expiresAt && new Date(listing.expiresAt) <= now) {
+        throw new BadRequestException(
+          'Bu ilanın yayın süresi dolmuştur. Tekrar yayına almak için yeni ilan oluşturmalısınız.'
+        );
+      }
       // Validate everything using shared logic
       await this.validateListingCanBecomeActive(id);
     }
 
-    const dataToUpdate: any = { status };
-    if (status === ListingStatus.PENDING_REVIEW) {
+    const dataToUpdate: any = { status: effectiveStatus };
+    if (effectiveStatus === ListingStatus.PENDING_REVIEW) {
       dataToUpdate.rejectionReason = null;
     }
 
