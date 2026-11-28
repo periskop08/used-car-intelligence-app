@@ -382,6 +382,7 @@ export default function ListingsScreen() {
   const [models, setModels] = useState<VehicleModel[]>([]);
   const [engines, setEngines] = useState<VehicleEngine[]>([]);
   const [trims, setTrims] = useState<VehicleTrim[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [loadingEngines, setLoadingEngines] = useState(false);
   const [loadingTrims, setLoadingTrims] = useState(false);
 
@@ -635,6 +636,7 @@ export default function ListingsScreen() {
   };
 
   const fetchModels = async (brandId: string, cat: ListingVehicleCategory = selectedCategory) => {
+    setLoadingModels(true);
     try {
       const catQuery = cat && cat !== 'ALL' ? `&category=${cat}` : `&category=ALL`;
       const res = await fetch(`${API_URL}/vehicles/models?brandId=${brandId}${catQuery}`);
@@ -647,6 +649,8 @@ export default function ListingsScreen() {
       }
     } catch (e) {
       console.error('Error fetching models:', e);
+    } finally {
+      setLoadingModels(false);
     }
   };
 
@@ -2511,8 +2515,11 @@ export default function ListingsScreen() {
                         onPress={() => {
                           setSelectedBrand(b);
                           setSelectedModel(null);
+                          setSelectedEngine(null);
+                          setSelectedTrim(null);
                           setBrandPickerVisible(false);
                           setBrandSearchQuery('');
+                          setModelPickerVisible(true);
                         }}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
@@ -2556,7 +2563,16 @@ export default function ListingsScreen() {
               />
               <View style={[styles.pickerSheet, { height: '72%', maxHeight: '85%' }]}>
                 <View style={styles.modalHeader}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <TouchableOpacity
+                      style={styles.modalCloseCircle}
+                      onPress={() => {
+                        setModelPickerVisible(false);
+                        setBrandPickerVisible(true);
+                      }}
+                    >
+                      <Ionicons name="chevron-back" size={18} color="#475569" />
+                    </TouchableOpacity>
                     {selectedBrand && <BrandLogo brandName={selectedBrand.name} size={28} />}
                     <Text style={styles.modalTitle} numberOfLines={1}>
                       {selectedBrand ? `${selectedBrand.name} Modelleri` : 'Model Seçin'}
@@ -2574,50 +2590,68 @@ export default function ListingsScreen() {
                   contentContainerStyle={{ padding: 14, gap: 8 }}
                   keyboardShouldPersistTaps="handled"
                 >
-                  <TouchableOpacity
-                    style={[styles.pickerItem, !selectedModel && styles.pickerItemSelected]}
-                    onPress={() => {
-                      setSelectedModel(null);
-                      setModelPickerVisible(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerItemText,
-                        !selectedModel && styles.pickerItemTextSelected,
-                      ]}
-                    >
-                      Tüm Modeller
-                    </Text>
-                    {!selectedModel && (
-                      <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
-                    )}
-                  </TouchableOpacity>
-                  {models.map((m) => {
-                    const isSelected = selectedModel?.id === m.id;
-                    return (
+                  {loadingModels ? (
+                    <View style={{ paddingVertical: 32, alignItems: 'center', gap: 8 }}>
+                      <ActivityIndicator size="small" color="#ea580c" />
+                      <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>
+                        Modeller hazırlanıyor...
+                      </Text>
+                    </View>
+                  ) : (
+                    <>
                       <TouchableOpacity
-                        key={m.id}
-                        style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
+                        style={[styles.pickerItem, !selectedModel && styles.pickerItemSelected]}
                         onPress={() => {
-                          setSelectedModel(m);
+                          setSelectedModel(null);
+                          setSelectedEngine(null);
+                          setSelectedTrim(null);
                           setModelPickerVisible(false);
                         }}
                       >
                         <Text
                           style={[
                             styles.pickerItemText,
-                            isSelected && styles.pickerItemTextSelected,
+                            !selectedModel && styles.pickerItemTextSelected,
                           ]}
                         >
-                          {m.name}
+                          Tüm Modeller
                         </Text>
-                        {isSelected && (
+                        {!selectedModel && (
                           <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
                         )}
                       </TouchableOpacity>
-                    );
-                  })}
+                      {models.map((m) => {
+                        const isSelected = selectedModel?.id === m.id;
+                        return (
+                          <TouchableOpacity
+                            key={m.id}
+                            style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
+                            onPress={() => {
+                              setSelectedModel(m);
+                              setSelectedEngine(null);
+                              setSelectedTrim(null);
+                              setModelPickerVisible(false);
+                              setEnginePickerVisible(true);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.pickerItemText,
+                                isSelected && styles.pickerItemTextSelected,
+                              ]}
+                            >
+                              {m.name}
+                            </Text>
+                            {isSelected ? (
+                              <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
+                            ) : (
+                              <Ionicons name="chevron-forward" size={16} color="#cbd5e1" />
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </>
+                  )}
                 </ScrollView>
               </View>
             </View>
@@ -2634,9 +2668,20 @@ export default function ListingsScreen() {
               />
               <View style={[styles.pickerSheet, { height: '65%', maxHeight: '80%' }]}>
                 <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle} numberOfLines={1}>
-                    {selectedModel ? `${selectedModel.name} Motor / Versiyon` : 'Motor / Versiyon Seçin'}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <TouchableOpacity
+                      style={styles.modalCloseCircle}
+                      onPress={() => {
+                        setEnginePickerVisible(false);
+                        setModelPickerVisible(true);
+                      }}
+                    >
+                      <Ionicons name="chevron-back" size={18} color="#475569" />
+                    </TouchableOpacity>
+                    <Text style={styles.modalTitle} numberOfLines={1}>
+                      {selectedModel ? `${selectedModel.name} Motor / Versiyon` : 'Motor / Versiyon Seçin'}
+                    </Text>
+                  </View>
                   <TouchableOpacity
                     style={styles.modalCloseCircle}
                     onPress={() => setEnginePickerVisible(false)}
@@ -2649,54 +2694,69 @@ export default function ListingsScreen() {
                   contentContainerStyle={{ padding: 14, gap: 8 }}
                   keyboardShouldPersistTaps="handled"
                 >
-                  <TouchableOpacity
-                    style={[styles.pickerItem, !selectedEngine && styles.pickerItemSelected]}
-                    onPress={() => {
-                      setSelectedEngine(null);
-                      setEnginePickerVisible(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerItemText,
-                        !selectedEngine && styles.pickerItemTextSelected,
-                      ]}
-                    >
-                      Tüm Motor / Versiyonlar
-                    </Text>
-                    {!selectedEngine && (
-                      <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
-                    )}
-                  </TouchableOpacity>
-                  {engines.map((eng) => {
-                    const isSelected = selectedEngine?.id === eng.id;
-                    return (
+                  {loadingEngines ? (
+                    <View style={{ paddingVertical: 32, alignItems: 'center', gap: 8 }}>
+                      <ActivityIndicator size="small" color="#ea580c" />
+                      <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>
+                        Motor seçenekleri hazırlanıyor...
+                      </Text>
+                    </View>
+                  ) : (
+                    <>
                       <TouchableOpacity
-                        key={eng.id}
-                        style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
+                        style={[styles.pickerItem, !selectedEngine && styles.pickerItemSelected]}
                         onPress={() => {
-                          setSelectedEngine(eng);
+                          setSelectedEngine(null);
                           setEnginePickerVisible(false);
                         }}
                       >
                         <Text
                           style={[
                             styles.pickerItemText,
-                            isSelected && styles.pickerItemTextSelected,
+                            !selectedEngine && styles.pickerItemTextSelected,
                           ]}
                         >
-                          {eng.name}
+                          Tüm Motor / Versiyonlar
                         </Text>
-                        {isSelected && (
+                        {!selectedEngine && (
                           <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
                         )}
                       </TouchableOpacity>
-                    );
-                  })}
-                  {engines.length === 0 && (
-                    <View style={{ paddingVertical: 24, alignItems: 'center' }}>
-                      <Text style={{ fontSize: 13, color: '#94a3b8' }}>Bu model için kayıtlı motor/versiyon bulunamadı.</Text>
-                    </View>
+                      {engines.map((eng) => {
+                        const isSelected = selectedEngine?.id === eng.id;
+                        return (
+                          <TouchableOpacity
+                            key={eng.id}
+                            style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
+                            onPress={() => {
+                              setSelectedEngine(eng);
+                              setSelectedTrim(null);
+                              setEnginePickerVisible(false);
+                              setTrimPickerVisible(true);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.pickerItemText,
+                                isSelected && styles.pickerItemTextSelected,
+                              ]}
+                            >
+                              {eng.name}
+                            </Text>
+                            {isSelected ? (
+                              <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
+                            ) : (
+                              <Ionicons name="chevron-forward" size={16} color="#cbd5e1" />
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                      {engines.length === 0 && (
+                        <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                          <Text style={{ fontSize: 13, color: '#94a3b8' }}>Bu model için kayıtlı motor/versiyon bulunamadı.</Text>
+                        </View>
+                      )}
+                    </>
                   )}
                 </ScrollView>
               </View>
@@ -2714,9 +2774,20 @@ export default function ListingsScreen() {
               />
               <View style={[styles.pickerSheet, { height: '65%', maxHeight: '80%' }]}>
                 <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle} numberOfLines={1}>
-                    {selectedModel ? `${selectedModel.name} Donanım Paketi` : 'Donanım Paketi Seçin'}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <TouchableOpacity
+                      style={styles.modalCloseCircle}
+                      onPress={() => {
+                        setTrimPickerVisible(false);
+                        setEnginePickerVisible(true);
+                      }}
+                    >
+                      <Ionicons name="chevron-back" size={18} color="#475569" />
+                    </TouchableOpacity>
+                    <Text style={styles.modalTitle} numberOfLines={1}>
+                      {selectedModel ? `${selectedModel.name} Donanım Paketi` : 'Donanım Paketi Seçin'}
+                    </Text>
+                  </View>
                   <TouchableOpacity
                     style={styles.modalCloseCircle}
                     onPress={() => setTrimPickerVisible(false)}
@@ -2729,54 +2800,65 @@ export default function ListingsScreen() {
                   contentContainerStyle={{ padding: 14, gap: 8 }}
                   keyboardShouldPersistTaps="handled"
                 >
-                  <TouchableOpacity
-                    style={[styles.pickerItem, !selectedTrim && styles.pickerItemSelected]}
-                    onPress={() => {
-                      setSelectedTrim(null);
-                      setTrimPickerVisible(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerItemText,
-                        !selectedTrim && styles.pickerItemTextSelected,
-                      ]}
-                    >
-                      Tüm Donanım Paketleri
-                    </Text>
-                    {!selectedTrim && (
-                      <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
-                    )}
-                  </TouchableOpacity>
-                  {trims.map((tr) => {
-                    const isSelected = selectedTrim?.id === tr.id;
-                    return (
+                  {loadingTrims ? (
+                    <View style={{ paddingVertical: 32, alignItems: 'center', gap: 8 }}>
+                      <ActivityIndicator size="small" color="#ea580c" />
+                      <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>
+                        Donanım paketleri hazırlanıyor...
+                      </Text>
+                    </View>
+                  ) : (
+                    <>
                       <TouchableOpacity
-                        key={tr.id}
-                        style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
+                        style={[styles.pickerItem, !selectedTrim && styles.pickerItemSelected]}
                         onPress={() => {
-                          setSelectedTrim(tr);
+                          setSelectedTrim(null);
                           setTrimPickerVisible(false);
                         }}
                       >
                         <Text
                           style={[
                             styles.pickerItemText,
-                            isSelected && styles.pickerItemTextSelected,
+                            !selectedTrim && styles.pickerItemTextSelected,
                           ]}
                         >
-                          {tr.name}
+                          Tüm Donanım Paketleri
                         </Text>
-                        {isSelected && (
+                        {!selectedTrim && (
                           <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
                         )}
                       </TouchableOpacity>
-                    );
-                  })}
-                  {trims.length === 0 && (
-                    <View style={{ paddingVertical: 24, alignItems: 'center' }}>
-                      <Text style={{ fontSize: 13, color: '#94a3b8' }}>Bu model için kayıtlı donanım paketi bulunamadı.</Text>
-                    </View>
+                      {trims.map((tr) => {
+                        const isSelected = selectedTrim?.id === tr.id;
+                        return (
+                          <TouchableOpacity
+                            key={tr.id}
+                            style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
+                            onPress={() => {
+                              setSelectedTrim(tr);
+                              setTrimPickerVisible(false);
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.pickerItemText,
+                                isSelected && styles.pickerItemTextSelected,
+                              ]}
+                            >
+                              {tr.name}
+                            </Text>
+                            {isSelected && (
+                              <Ionicons name="checkmark-circle" size={18} color="#ea580c" />
+                            )}
+                          </TouchableOpacity>
+                        );
+                      })}
+                      {trims.length === 0 && (
+                        <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                          <Text style={{ fontSize: 13, color: '#94a3b8' }}>Bu model için kayıtlı donanım paketi bulunamadı.</Text>
+                        </View>
+                      )}
+                    </>
                   )}
                 </ScrollView>
               </View>
@@ -2866,6 +2948,10 @@ export default function ListingsScreen() {
                           setCity(nextCity);
                           setCityPickerVisible(false);
                           setCitySearchQuery('');
+                          if (nextCity && getDistrictsForCity(nextCity).length > 0) {
+                            setDistrictSearchQuery('');
+                            setDistrictPickerVisible(true);
+                          }
                         }}
                       >
                         <Text
@@ -2913,9 +2999,22 @@ export default function ListingsScreen() {
               />
               <View style={[styles.pickerSheet, { height: '72%', maxHeight: '85%' }]}>
                 <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>
-                    {city ? `${city} İlçeleri` : 'İlçe Seçin'}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <TouchableOpacity
+                      style={styles.modalCloseCircle}
+                      onPress={() => {
+                        setDistrictPickerVisible(false);
+                        setDistrictSearchQuery('');
+                        setCitySearchQuery('');
+                        setCityPickerVisible(true);
+                      }}
+                    >
+                      <Ionicons name="chevron-back" size={18} color="#475569" />
+                    </TouchableOpacity>
+                    <Text style={styles.modalTitle} numberOfLines={1}>
+                      {city ? `${city} İlçeleri` : 'İlçe Seçin'}
+                    </Text>
+                  </View>
                   <TouchableOpacity
                     style={styles.modalCloseCircle}
                     onPress={() => {

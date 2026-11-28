@@ -135,14 +135,18 @@ export default function EditListingScreen() {
   }, [activePicker, pickerSearch, city]);
 
   const handleSelectPicker = (val: string) => {
+    setPickerSearch('');
     if (activePicker === 'city') {
       setCity(val);
       setDistrict('');
+      if (getDistrictsForCity(val).length > 0) {
+        setActivePicker('district');
+        return;
+      }
     } else if (activePicker === 'district') {
       setDistrict(val);
     }
     setActivePicker(null);
-    setPickerSearch('');
   };
 
   useEffect(() => {
@@ -609,17 +613,48 @@ export default function EditListingScreen() {
           >
             {/* Header */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{pickerData.title}</Text>
-              <TouchableOpacity
-                style={styles.modalCloseCircle}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setActivePicker(null);
-                  setPickerSearch('');
-                }}
-              >
-                <Ionicons name="close" size={18} color="#64748b" />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                {activePicker === 'district' && (
+                  <TouchableOpacity
+                    style={styles.modalCloseCircle}
+                    onPress={() => {
+                      setPickerSearch('');
+                      setActivePicker('city');
+                    }}
+                  >
+                    <Ionicons name="chevron-back" size={18} color="#475569" />
+                  </TouchableOpacity>
+                )}
+                <Text style={styles.modalTitle} numberOfLines={1}>
+                  {pickerData.title}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View
+                  style={{
+                    backgroundColor: '#fff7ed',
+                    borderWidth: 1,
+                    borderColor: '#fed7aa',
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#ea580c' }}>
+                    {activePicker === 'city' ? '1/2' : '2/2'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.modalCloseCircle}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setActivePicker(null);
+                    setPickerSearch('');
+                  }}
+                >
+                  <Ionicons name="close" size={18} color="#64748b" />
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Search Bar */}
