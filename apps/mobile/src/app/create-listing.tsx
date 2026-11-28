@@ -395,7 +395,7 @@ export default function CreateListingScreen() {
   const [selectedImages, setSelectedImages] = useState<string[]>([]);
 
   // Picker Modal State (Unified Interactive Sheet)
-  const [activePicker, setActivePicker] = useState<
+  type PickerKind =
     | 'brand'
     | 'model'
     | 'year'
@@ -405,10 +405,52 @@ export default function CreateListingScreen() {
     | 'transmission'
     | 'trim'
     | 'city'
-    | 'district'
-    | null
-  >(null);
+    | 'district';
+  const [activePicker, setActivePicker] = useState<PickerKind | null>(null);
   const [pickerSearch, setPickerSearch] = useState('');
+  const pickerFlowActiveRef = useRef(false);
+
+  const openPickerModal = (kind: PickerKind) => {
+    pickerFlowActiveRef.current = true;
+    setPickerSearch('');
+    setActivePicker(kind);
+  };
+
+  const closePickerModal = () => {
+    pickerFlowActiveRef.current = false;
+    Keyboard.dismiss();
+    setActivePicker(null);
+    setPickerSearch('');
+  };
+
+  const advancePickerIfOpen = (next: PickerKind | null) => {
+    if (!pickerFlowActiveRef.current) return;
+    setPickerSearch('');
+    if (next === null) {
+      pickerFlowActiveRef.current = false;
+    }
+    setActivePicker(next);
+  };
+
+  const handlePickerStepBack = () => {
+    const prevMap: Partial<Record<PickerKind, PickerKind>> = {
+      model: 'brand',
+      year: 'model',
+      bodyType: 'year',
+      engine: 'bodyType',
+      fuelType: 'engine',
+      transmission: 'fuelType',
+      trim: 'transmission',
+      district: 'city',
+    };
+    const prev = activePicker ? prevMap[activePicker] : undefined;
+    if (prev) {
+      setPickerSearch('');
+      setActivePicker(prev);
+    } else {
+      closePickerModal();
+    }
+  };
   const [submitting, setSubmitting] = useState(false);
   const [quota, setQuota] = useState<{
     tier: string;
@@ -823,8 +865,13 @@ export default function CreateListingScreen() {
         );
         setModels(list);
         if (list.length === 1) {
+          advancePickerIfOpen('year');
           handleModelChange(list[0].value, brand);
+        } else if (list.length === 0) {
+          advancePickerIfOpen(null);
         }
+      } else {
+        advancePickerIfOpen(null);
       }
     } catch (e) {
       console.error('Error fetching models:', e);
@@ -929,8 +976,13 @@ export default function CreateListingScreen() {
         );
         setBodyTypes(list);
         if (list.length === 1) {
+          advancePickerIfOpen('engine');
           handleBodyTypeChange(list[0].value, year, currentModel, currentBrand);
+        } else if (list.length === 0) {
+          advancePickerIfOpen(null);
         }
+      } else {
+        advancePickerIfOpen(null);
       }
     } catch (e) {
       console.error('Error fetching body types:', e);
@@ -978,8 +1030,13 @@ export default function CreateListingScreen() {
         );
         setEngines(list);
         if (list.length === 1) {
+          advancePickerIfOpen('fuelType');
           handleEngineChange(list[0].value, bodyTypeVal, currentYear, currentModel, currentBrand);
+        } else if (list.length === 0) {
+          advancePickerIfOpen(null);
         }
+      } else {
+        advancePickerIfOpen(null);
       }
     } catch (e) {
       console.error('Error fetching engines:', e);
@@ -1027,6 +1084,7 @@ export default function CreateListingScreen() {
         );
         setFuelTypes(list);
         if (list.length === 1) {
+          advancePickerIfOpen('transmission');
           handleFuelTypeChange(
             list[0].value,
             engineVal,
@@ -1035,7 +1093,11 @@ export default function CreateListingScreen() {
             currentModel,
             currentBrand
           );
+        } else if (list.length === 0) {
+          advancePickerIfOpen(null);
         }
+      } else {
+        advancePickerIfOpen(null);
       }
     } catch (e) {
       console.error('Error fetching fuel types:', e);
@@ -1084,6 +1146,7 @@ export default function CreateListingScreen() {
         );
         setTransmissions(list);
         if (list.length === 1) {
+          advancePickerIfOpen('trim');
           handleTransmissionChange(
             list[0].value,
             fuelVal,
@@ -1093,7 +1156,11 @@ export default function CreateListingScreen() {
             currentModel,
             currentBrand
           );
+        } else if (list.length === 0) {
+          advancePickerIfOpen(null);
         }
+      } else {
+        advancePickerIfOpen(null);
       }
     } catch (e) {
       console.error('Error fetching transmissions:', e);
@@ -1150,6 +1217,7 @@ export default function CreateListingScreen() {
         );
         setTrims(list);
         if (list.length === 1) {
+          advancePickerIfOpen(null);
           handleTrimChange(
             list[0].value,
             transVal,
@@ -1160,7 +1228,11 @@ export default function CreateListingScreen() {
             currentModel,
             currentBrand
           );
+        } else if (list.length === 0) {
+          advancePickerIfOpen(null);
         }
+      } else {
+        advancePickerIfOpen(null);
       }
     } catch (e) {
       console.error('Error fetching trims:', e);
@@ -1609,32 +1681,86 @@ export default function CreateListingScreen() {
     searchMode,
   ]);
 
+  const isActivePickerLoading =
+    (activePicker === 'brand' && loadingBrands) ||
+    (activePicker === 'model' && loadingModels) ||
+    (activePicker === 'year' && loadingYears) ||
+    (activePicker === 'bodyType' && loadingBodyTypes) ||
+    (activePicker === 'engine' && loadingEngines) ||
+    (activePicker === 'fuelType' && loadingFuels) ||
+    (activePicker === 'transmission' && loadingTransmissions) ||
+    (activePicker === 'trim' && loadingTrims);
+
+  const activePickerStepMeta: { index: number; total: number; canGoBack: boolean } | null = (() => {
+    const vehicleOrder: PickerKind[] = [
+      'brand',
+      'model',
+      'year',
+      'bodyType',
+      'engine',
+      'fuelType',
+      'transmission',
+      'trim',
+    ];
+    if (activePicker && vehicleOrder.includes(activePicker)) {
+      const idx = vehicleOrder.indexOf(activePicker);
+      return { index: idx + 1, total: 8, canGoBack: idx > 0 };
+    }
+    if (activePicker === 'city') return { index: 1, total: 2, canGoBack: false };
+    if (activePicker === 'district') return { index: 2, total: 2, canGoBack: true };
+    return null;
+  })();
+
   const handleSelectPickerOption = (val: string) => {
     const currentPicker = activePicker;
-    setActivePicker(null);
     setPickerSearch('');
 
     if (currentPicker === 'brand') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('model');
       handleBrandChange(val);
     } else if (currentPicker === 'model') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('year');
       handleModelChange(val);
     } else if (currentPicker === 'year') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('bodyType');
       handleYearChange(val);
     } else if (currentPicker === 'bodyType') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('engine');
       handleBodyTypeChange(val);
     } else if (currentPicker === 'engine') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('fuelType');
       handleEngineChange(val);
     } else if (currentPicker === 'fuelType') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('transmission');
       handleFuelTypeChange(val);
     } else if (currentPicker === 'transmission') {
+      pickerFlowActiveRef.current = true;
+      setActivePicker('trim');
       handleTransmissionChange(val);
     } else if (currentPicker === 'trim') {
+      closePickerModal();
       handleTrimChange(val);
     } else if (currentPicker === 'city') {
       setCity(val);
       setDistrict('');
+      const nextDistricts = getDistrictsForCity(val);
+      if (nextDistricts.length > 0) {
+        pickerFlowActiveRef.current = true;
+        setActivePicker('district');
+      } else {
+        closePickerModal();
+      }
     } else if (currentPicker === 'district') {
       setDistrict(val);
+      closePickerModal();
+    } else {
+      closePickerModal();
     }
   };
 
@@ -1654,9 +1780,7 @@ export default function CreateListingScreen() {
 
   const handleStepOrPageBack = () => {
     if (activePicker !== null) {
-      Keyboard.dismiss();
-      setActivePicker(null);
-      setPickerSearch('');
+      closePickerModal();
       return;
     }
     if (step > 1) {
@@ -1687,9 +1811,7 @@ export default function CreateListingScreen() {
   const pickerSwipeHandlers = useMemo(
     () =>
       createEdgeSwipeDismissHandlers(() => {
-        Keyboard.dismiss();
-        setActivePicker(null);
-        setPickerSearch('');
+        closePickerModal();
       }),
     []
   );
@@ -1864,8 +1986,7 @@ export default function CreateListingScreen() {
                         !!selectedBrand && styles.selectorBtnSelectedBrand,
                       ]}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('brand');
+                        openPickerModal('brand');
                       }}
                     >
                       <View style={styles.selectorLeftRow}>
@@ -1903,8 +2024,7 @@ export default function CreateListingScreen() {
                       ]}
                       disabled={!selectedBrand || loadingModels}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('model');
+                        openPickerModal('model');
                       }}
                     >
                       <Text
@@ -1929,8 +2049,7 @@ export default function CreateListingScreen() {
                       ]}
                       disabled={!selectedModel || loadingYears || years.length === 0}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('year');
+                        openPickerModal('year');
                       }}
                     >
                       <Text
@@ -1959,8 +2078,7 @@ export default function CreateListingScreen() {
                       ]}
                       disabled={!selectedYear || loadingBodyTypes || bodyTypes.length === 0}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('bodyType');
+                        openPickerModal('bodyType');
                       }}
                     >
                       <Text
@@ -1991,8 +2109,7 @@ export default function CreateListingScreen() {
                       ]}
                       disabled={!selectedBodyType || loadingEngines || engines.length === 0}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('engine');
+                        openPickerModal('engine');
                       }}
                     >
                       <Text
@@ -2022,8 +2139,7 @@ export default function CreateListingScreen() {
                       ]}
                       disabled={!selectedEngine || loadingFuels || fuelTypes.length === 0}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('fuelType');
+                        openPickerModal('fuelType');
                       }}
                     >
                       <Text
@@ -2056,8 +2172,7 @@ export default function CreateListingScreen() {
                         !selectedFuelType || loadingTransmissions || transmissions.length === 0
                       }
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('transmission');
+                        openPickerModal('transmission');
                       }}
                     >
                       <Text
@@ -2088,8 +2203,7 @@ export default function CreateListingScreen() {
                       ]}
                       disabled={!selectedTransmission || loadingTrims || trims.length === 0}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('trim');
+                        openPickerModal('trim');
                       }}
                     >
                       <Text
@@ -2314,8 +2428,7 @@ export default function CreateListingScreen() {
                     <TouchableOpacity
                       style={styles.selectorBtn}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('city');
+                        openPickerModal('city');
                       }}
                     >
                       <Text
@@ -2334,8 +2447,7 @@ export default function CreateListingScreen() {
                       style={[styles.selectorBtn, !city && { opacity: 0.6 }]}
                       disabled={!city}
                       onPress={() => {
-                        setPickerSearch('');
-                        setActivePicker('district');
+                        openPickerModal('district');
                       }}
                     >
                       <Text
@@ -3367,16 +3479,12 @@ export default function CreateListingScreen() {
           )}
         </ScrollView>
 
-        {/* INTERACTIVE UNIFIED MODAL PICKER WITH INSTANT SEARCH & BRAND LOGOS */}
+        {/* INTERACTIVE UNIFIED MODAL PICKER WITH INSTANT SEARCH, AUTO-ADVANCE & BRAND LOGOS */}
         <Modal
           visible={activePicker !== null}
           animationType="slide"
           transparent={true}
-          onRequestClose={() => {
-            Keyboard.dismiss();
-            setActivePicker(null);
-            setPickerSearch('');
-          }}
+          onRequestClose={closePickerModal}
         >
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -3385,11 +3493,7 @@ export default function CreateListingScreen() {
           >
             <Pressable
               style={StyleSheet.absoluteFill}
-              onPress={() => {
-                Keyboard.dismiss();
-                setActivePicker(null);
-                setPickerSearch('');
-              }}
+              onPress={closePickerModal}
             />
             <View
               style={[
@@ -3402,7 +3506,15 @@ export default function CreateListingScreen() {
             >
               {/* Header */}
               <View style={styles.modalHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                  {activePickerStepMeta?.canGoBack && (
+                    <TouchableOpacity
+                      style={styles.modalCloseBtn}
+                      onPress={handlePickerStepBack}
+                    >
+                      <Ionicons name="chevron-back" size={18} color="#475569" />
+                    </TouchableOpacity>
+                  )}
                   {activePicker !== 'brand' &&
                     activePicker !== 'city' &&
                     activePicker !== 'district' &&
@@ -3417,16 +3529,30 @@ export default function CreateListingScreen() {
                     {pickerData.title}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={styles.modalCloseBtn}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setActivePicker(null);
-                    setPickerSearch('');
-                  }}
-                >
-                  <Ionicons name="close" size={18} color="#64748b" />
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  {activePickerStepMeta && (
+                    <View
+                      style={{
+                        backgroundColor: '#fff7ed',
+                        borderWidth: 1,
+                        borderColor: '#fed7aa',
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
+                        borderRadius: 999,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#ea580c' }}>
+                        {activePickerStepMeta.index}/{activePickerStepMeta.total}
+                      </Text>
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    style={styles.modalCloseBtn}
+                    onPress={closePickerModal}
+                  >
+                    <Ionicons name="close" size={18} color="#64748b" />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* Search Bar */}
@@ -3454,7 +3580,14 @@ export default function CreateListingScreen() {
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
-                {pickerData.list.length > 0 ? (
+                {isActivePickerLoading ? (
+                  <View style={{ paddingVertical: 40, alignItems: 'center', gap: 10 }}>
+                    <ActivityIndicator size="small" color="#ea580c" />
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#64748b' }}>
+                      Seçenekler hazırlanıyor...
+                    </Text>
+                  </View>
+                ) : pickerData.list.length > 0 ? (
                   pickerData.list.map((item) => {
                     const isSelected =
                       (activePicker === 'brand' && selectedBrand === item.value) ||
